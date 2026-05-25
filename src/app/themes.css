@@ -1,0 +1,61 @@
+/* Theme variables — plain CSS, not processed by Tailwind */
+
+html,
+html.light {
+  --background: #eef2f7;
+  --foreground: #0f172a;
+  --surface: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-hover: #f4f7fb;
+  --border: #dce3ed;
+  --muted-foreground: #5c6b7f;
+  --brand: #a02121;
+  --brand-light: #c03030;
+  --brand-dark: #7a1818;
+  --nav-bg: #ffffff;
+  --nav-text: #0f172a;
+  --nav-muted: #64748b;
+  --nav-active: #a02121;
+  --accent: #c9920a;
+  --accent-hover: #b8840a;
+  color-scheme: light;
+}
+
+html.dark {
+  --background: #0e1218;
+  --foreground: #e8edf4;
+  --surface: #161c26;
+  --surface-elevated: #1c2430;
+  --surface-hover: #242d3a;
+  --border: #2a3544;
+  --muted-foreground: #8b9cb3;
+  --brand: #e05252;
+  --brand-light: #f06565;
+  --brand-dark: #c03030;
+  --nav-bg: #121820;
+  --nav-text: #f1f5f9;
+  --nav-muted: #94a3b8;
+  --nav-active: #f06565;
+  --accent: #f0b429;
+  --accent-hover: #ffc94a;
+  color-scheme: dark;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--brand) 30%, transparent);
+}
+
+input[type="date"],
+input[type="datetime-local"] {
+  color-scheme: inherit;
+}
+
+.card-surface {
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}

@@ -1,0 +1,39 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: rusinvest
+      POSTGRES_PASSWORD: rusinvest_secret
+      POSTGRES_DB: rusinvest
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rusinvest"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://rusinvest:rusinvest_secret@postgres:5432/rusinvest?schema=public
+      JWT_SECRET: ${JWT_SECRET:-change-this-in-production-to-a-long-random-string}
+      UPLOAD_DIR: /app/uploads
+      NEXT_PUBLIC_APP_NAME: "РУСИНВЕСТ Онлайн"
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    volumes:
+      - uploads_data:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  uploads_data:
