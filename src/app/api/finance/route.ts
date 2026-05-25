@@ -2,20 +2,34 @@ import prisma from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { apiSuccess, handleApiError } from "@/lib/api-helpers";
 import { decimalToNumber } from "@/lib/utils";
+import { Prisma } from "@prisma/client";
 
 export async function GET() {
   try {
     const session = await requireSession();
 
-    const where: Record<string, unknown> = {};
+    const invoiceWhere: Prisma.InvoiceWhereInput = {};
+    const financeWhere: Prisma.FinanceRecordWhereInput = {};
+
     if (session.role === "shipper") {
-      where.companyId = session.companyId;
+      invoiceWhere.companyId = session.companyId;
+      financeWhere.trip = { order: { shipperCompanyId: session.companyId } };
     } else if (session.role === "carrier_owner") {
-      where.trip = { carrierCompanyId: session.companyId };
+      invoiceWhere.trip = { carrierCompanyId: session.companyId };
+      financeWhere.trip = { carrierCompanyId: session.companyId };
+    } else if (session.role === "shipping_line") {
+      const company = await prisma.company.findUnique({
+        where: { id: session.companyId },
+        select: { shippingLineName: true },
+      });
+      if (!company?.shippingLineName) {
+        return apiSuccess({ invoices: [], financeRecords: [], summary: { totalDebt: 0, totalPaid: 0 } });
+      }
+      financeWhere.trip = { order: { shippingLine: company.shippingLineName } };
     }
 
     const invoices = await prisma.invoice.findMany({
-      where,
+      where: invoiceWhere,
       include: {
         company: { select: { companyName: true } },
         trip: { include: { order: { select: { orderNumber: true, pickupCity: true, dropoffCity: true } } } },
@@ -24,7 +38,7 @@ export async function GET() {
     });
 
     const financeRecords = await prisma.financeRecord.findMany({
-      where: session.role === "carrier_owner" ? { trip: { carrierCompanyId: session.companyId } } : {},
+      where: financeWhere,
       include: {
         trip: {
           include: {

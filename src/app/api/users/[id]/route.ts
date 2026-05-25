@@ -71,7 +71,6 @@ export async function PATCH(
         try {
           await removeDriverRecord(target.companyId, target.phone);
         } catch {
-          // keep old driver record if active trips exist
         }
       }
     }

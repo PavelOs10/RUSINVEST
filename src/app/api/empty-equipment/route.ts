@@ -7,10 +7,11 @@ import { apiSuccess, handleApiError } from "@/lib/api-helpers";
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR || "./uploads";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     const session = await requireSession(["shipping_line", "shipper", "carrier_owner"]);
-    let shippingLine: string | null = null;
+    const shippingLineParam = request.nextUrl.searchParams.get("shippingLine")?.trim();
+    let shippingLine: string | null = shippingLineParam || null;
 
     if (session.role === "shipping_line") {
       const company = await prisma.company.findUnique({
@@ -18,21 +19,16 @@ export async function GET() {
         select: { shippingLineName: true },
       });
       shippingLine = company?.shippingLineName || null;
-    } else {
-      const url = new URL("http://local");
-      // optional query via request - handled in separate call
     }
 
-    if (!shippingLine && session.role === "shipping_line") {
+    if (!shippingLine) {
       return apiSuccess({ instruction: null });
     }
 
-    const instruction = shippingLine
-      ? await prisma.emptyEquipmentInstruction.findFirst({
-          where: { shippingLine },
-          orderBy: { uploadedAt: "desc" },
-        })
-      : null;
+    const instruction = await prisma.emptyEquipmentInstruction.findFirst({
+      where: { shippingLine },
+      orderBy: { uploadedAt: "desc" },
+    });
 
     return apiSuccess({ instruction });
   } catch (error) {

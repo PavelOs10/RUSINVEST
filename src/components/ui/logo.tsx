@@ -41,7 +41,6 @@ export function Logo({
   className?: string;
   width: number;
   height: number;
-  /** Белая подложка — для тёмного фона (шапка, тёмная тема) */
   backdrop?: boolean;
 }) {
   const { theme } = useTheme();

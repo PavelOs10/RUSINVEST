@@ -25,7 +25,6 @@ export async function GET(request: NextRequest) {
           if (unique.length) return apiSuccess(unique);
         }
       } catch {
-        /* fallback below */
       }
     }
 

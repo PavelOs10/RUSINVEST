@@ -1,4 +1,3 @@
-/** Converts Prisma objects (Decimal, Date) to plain JSON-safe values for Client Components */
 export function serializeForClient<T>(data: T): T {
   return JSON.parse(
     JSON.stringify(data, (_key, value) => {

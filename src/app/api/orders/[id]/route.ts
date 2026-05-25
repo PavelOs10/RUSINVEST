@@ -32,6 +32,20 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
     if (session.role === "shipper" && order.shipperCompanyId !== session.companyId) {
       return apiError("Доступ запрещён", 403);
     }
+    if (session.role === "shipping_line") {
+      const company = await prisma.company.findUnique({
+        where: { id: session.companyId },
+        select: { shippingLineName: true },
+      });
+      if (company?.shippingLineName && order.shippingLine !== company.shippingLineName) {
+        return apiError("Доступ запрещён", 403);
+      }
+    }
+    if (session.role === "carrier_owner") {
+      const ownsTrip = order.trips.some((t) => t.carrierCompanyId === session.companyId);
+      const onMarketplace = ["published", "verified"].includes(order.status) && !order.trips.some((t) => t.carrierCompanyId);
+      if (!ownsTrip && !onMarketplace) return apiError("Доступ запрещён", 403);
+    }
 
     const docs = await prisma.document.findMany({
       where: { entityType: "order", entityId: id },

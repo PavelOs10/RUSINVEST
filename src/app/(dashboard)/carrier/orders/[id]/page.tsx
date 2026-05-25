@@ -30,7 +30,11 @@ export default async function CarrierOrderDetailPage({ params }: { params: Promi
     },
   });
 
-  if (!order || !["published", "verified"].includes(order.status)) notFound();
+  if (!order) notFound();
+
+  const ownsTrip = order.trips.some((t) => t.carrierCompanyId === session!.companyId);
+  const onMarketplace = ["published", "verified"].includes(order.status) && !order.trips.some((t) => t.carrierCompanyId);
+  if (!ownsTrip && !onMarketplace) notFound();
 
   const existingTrip = order.trips.find((t) => t.carrierCompanyId === session!.companyId);
 

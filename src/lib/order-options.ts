@@ -48,7 +48,6 @@ export const CONTAINER_TYPES_DETAILED = [
   { value: "FR45", label: "FR 45 — Контейнер-платформа", tareKg: 4180 },
 ] as const;
 
-/** Актуальный список морских линий (от заказчика) */
 export const SHIPPING_LINES = [
   "Адмирал",
   "АВТОВЭЙ ЭКСПРЕСС",
