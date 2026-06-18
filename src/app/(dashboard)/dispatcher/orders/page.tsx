@@ -1,7 +1,7 @@
 import prisma from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import { Card } from "@/components/ui";
+import { TableCard } from "@/components/ui/table-card";
 import { OrdersTable } from "@/components/features/tables";
 import Link from "next/link";
 
@@ -14,7 +14,9 @@ export default async function DispatcherOrdersPage({
   if (!(await requireSession(["dispatcher", "admin"]))) redirect("/login");
 
   const { status } = await searchParams;
-  const where = status ? { status: status as import("@prisma/client").OrderStatus } : {};
+  const where = status
+    ? { status: status as import("@prisma/client").OrderStatus, orderSource: "platform" as const }
+    : { orderSource: "platform" as const };
 
   const orders = await prisma.order.findMany({
     where,
@@ -45,9 +47,9 @@ export default async function DispatcherOrdersPage({
         ))}
       </div>
 
-      <Card>
-        <OrdersTable orders={orders} basePath="/dispatcher" showShipper />
-      </Card>
+      <TableCard tableId="dispatcher-orders" title="Заявки" defaultFontSize={12}>
+        <OrdersTable orders={orders} basePath="/dispatcher" showShipper tableId="dispatcher-orders" />
+      </TableCard>
     </div>
   );
 }

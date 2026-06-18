@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label=" #!!"">
+  <rect width="32" height="32" rx="6" fill="#0a0a0a"/>
+  <g fill="none" stroke="#8b1a1a" stroke-width="1.2" stroke-linecap="round">
+    <circle cx="16" cy="16" r="11"/>
+    <path d="M16 6v20M6 16h20"/>
+    <path d="M16 6l2.5 10L16 14l-2.5 10" fill="#8b1a1a" stroke="none"/>
+    <path d="M6 16l10 2.5v-5L6 16z" fill="#8b1a1a" stroke="none"/>
+    <text x="22" y="19" fill="#8b1a1a" font-family="Georgia,serif" font-size="9" font-weight="700">C</text>
+    <text x="16" y="7" fill="#8b1a1a" font-family="Georgia,serif" font-size="5" text-anchor="middle">N</text>
+    <text x="16" y="28" fill="#8b1a1a" font-family="Georgia,serif" font-size="5" text-anchor="middle">S</text>
+    <text x="5" y="17" fill="#8b1a1a" font-family="Georgia,serif" font-size="5" text-anchor="middle">W</text>
+  </g>
+</svg>

@@ -1,0 +1,68 @@
+import { NextRequest, NextResponse } from "next/server";
+import { writeFile, mkdir, readFile } from "fs/promises";
+import path from "path";
+import { randomUUID } from "crypto";
+import prisma from "@/lib/prisma";
+import { requireSession } from "@/lib/auth";
+import { apiError, apiSuccess, handleApiError } from "@/lib/api-helpers";
+
+const UPLOAD_DIR = process.env.UPLOAD_DIR || "./uploads";
+const MAX_SIZE = 3 * 1024 * 1024;
+
+export async function GET(request: NextRequest) {
+  try {
+    const session = await requireSession(["carrier_owner", "admin", "dispatcher"] as import("@prisma/client").UserRole[]);
+    const driverId = new URL(request.url).searchParams.get("driverId");
+    if (!driverId) return apiError("Не указан водитель");
+
+    const driver = await prisma.driver.findFirst({
+      where: { id: driverId, companyId: session.companyId },
+      select: { avatarPath: true },
+    });
+    if (!driver?.avatarPath) return new NextResponse(null, { status: 404 });
+
+    const filePath = path.join(path.resolve(UPLOAD_DIR), driver.avatarPath);
+    const buffer = await readFile(filePath);
+    const ext = path.extname(driver.avatarPath).toLowerCase();
+    const type =
+      ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
+
+    return new NextResponse(buffer, {
+      headers: { "Content-Type": type, "Cache-Control": "private, max-age=3600" },
+    });
+  } catch {
+    return new NextResponse(null, { status: 404 });
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const session = await requireSession(["carrier_owner", "admin"] as import("@prisma/client").UserRole[]);
+    const formData = await request.formData();
+    const file = formData.get("file") as File | null;
+    const driverId = formData.get("driverId") as string | null;
+
+    if (!file || !driverId) return apiError("Не указан файл или водитель");
+    if (file.size > MAX_SIZE) return apiError("Файл слишком большой (макс. 3 МБ)");
+
+    const driver = await prisma.driver.findFirst({
+      where: { id: driverId, companyId: session.companyId },
+    });
+    if (!driver) return apiError("Водитель не найден", 404);
+
+    const ext = path.extname(file.name) || ".jpg";
+    const storedName = `avatars/${driverId}-${randomUUID()}${ext}`;
+    const uploadPath = path.resolve(UPLOAD_DIR);
+    await mkdir(path.join(uploadPath, "avatars"), { recursive: true });
+    await writeFile(path.join(uploadPath, storedName), Buffer.from(await file.arrayBuffer()));
+
+    const updated = await prisma.driver.update({
+      where: { id: driverId },
+      data: { avatarPath: storedName },
+    });
+
+    return apiSuccess({ avatarPath: updated.avatarPath });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

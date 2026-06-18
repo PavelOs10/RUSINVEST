@@ -10,16 +10,30 @@ export const OWNERSHIP_OPTIONS = [
   { value: "leasing", label: "В лизинге" },
 ] as const;
 
+export const FLEET_TYPE_FILTER_OPTIONS = [
+  { value: "passenger", label: "Легковой" },
+  { value: "cargo", label: "Грузовой" },
+  { value: "trailer", label: "Прицеп" },
+  { value: "semi_trailer", label: "Полуприцеп" },
+] as const;
+
 export const TRUCK_BODY_TYPES = [
+  { value: "passenger", label: "Легковой" },
   { value: "cargo", label: "Грузовой" },
   { value: "container_truck", label: "Контейнеровоз" },
   { value: "tractor", label: "Тягач" },
 ] as const;
 
 export const TRAILER_BODY_TYPES = [
+  { value: "trailer", label: "Прицеп" },
   { value: "semi_trailer", label: "Полуприцеп" },
   { value: "platform", label: "Платформа" },
   { value: "refrigerator", label: "Рефрижератор" },
+] as const;
+
+export const COUNTER_TYPE_OPTIONS = [
+  { value: "odometer", label: "Одометр (км)" },
+  { value: "motohours", label: "Моточасы" },
 ] as const;
 
 export const AVAILABILITY_LABELS: Record<string, string> = {
@@ -37,12 +51,15 @@ export function getOwnershipLabel(value?: string | null) {
 }
 
 export function getBodyTypeLabel(value?: string | null, kind?: string | null) {
-  const list = kind === "trailer" ? TRAILER_BODY_TYPES : TRUCK_BODY_TYPES;
-  return list.find((o) => o.value === value)?.label || value || "—";
+  const all = [...TRUCK_BODY_TYPES, ...TRAILER_BODY_TYPES];
+  const match = all.find((o) => o.value === value);
+  if (match) return match.label;
+  return FLEET_TYPE_FILTER_OPTIONS.find((o) => o.value === value)?.label || value || "—";
 }
 
-export function formatOdometer(km?: number | null) {
+export function formatOdometer(km?: number | null, counterType?: string | null) {
   if (km == null) return "—";
+  if (counterType === "motohours") return `${km.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} м/ч`;
   return `${km.toLocaleString("ru-RU", { maximumFractionDigits: 2 })} км`;
 }
 
@@ -56,7 +73,6 @@ export type FleetVehicle = {
   makeModel?: string | null;
   vin?: string | null;
   stsNumber?: string | null;
-  requisites?: string | null;
   garageNumber?: string | null;
   odometerKm?: number | null;
   fleetStatus?: string | null;
@@ -66,7 +82,12 @@ export type FleetVehicle = {
   assignedTrailerId?: string | null;
   availabilityStatus?: string;
   vehicleType?: string;
+  avatarPath?: string | null;
+  counterType?: string | null;
+  secondCounterEnabled?: boolean | null;
+  gibddFinesEnabled?: boolean | null;
+  fuelSettings?: unknown;
   driver?: { fullName?: string } | null;
-  assignedTrailer?: { id: string; displayName?: string | null; truckNumber: string } | null;
+  assignedTrailer?: { id: string; displayName?: string | null; truckNumber: string; trailerNumber?: string | null } | null;
   coupledTruck?: { id: string; displayName?: string | null; truckNumber: string } | null;
 };

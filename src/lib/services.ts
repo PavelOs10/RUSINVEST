@@ -18,9 +18,27 @@ export function scoreBackhaul(params: {
 }
 
 export async function generateOrderNumber() {
-  const year = new Date().getFullYear();
-  const count = await prisma.order.count();
-  return `RI-${year}-${String(count + 1).padStart(5, "0")}`;
+  const orders = await prisma.order.findMany({
+    where: { orderNumber: { startsWith: "РЛ-" } },
+    select: { orderNumber: true },
+  });
+  const maxNum = orders.reduce((max, o) => {
+    const n = parseInt(o.orderNumber.replace(/^РЛ-/, ""), 10);
+    return Number.isFinite(n) && n > max ? n : max;
+  }, 0);
+  return `РЛ-${maxNum + 1}`;
+}
+
+export async function generateCarrierOwnOrderNumber() {
+  const orders = await prisma.order.findMany({
+    where: { orderNumber: { startsWith: "СВ-" } },
+    select: { orderNumber: true },
+  });
+  const maxNum = orders.reduce((max, o) => {
+    const n = parseInt(o.orderNumber.replace(/^СВ-/, ""), 10);
+    return Number.isFinite(n) && n > max ? n : max;
+  }, 0);
+  return `СВ-${maxNum + 1}`;
 }
 
 export async function generateInvoiceNumber() {
@@ -41,6 +59,7 @@ export async function generateBackhaulSuggestions(baseTripId: string) {
   const candidates = await prisma.order.findMany({
     where: {
       status: { in: ["verified", "published"] },
+      orderSource: "platform",
       pickupCity: baseTrip.endCity,
       id: { not: baseTrip.orderId },
     },

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Card } from "@/components/ui";
+import { TableCard } from "@/components/ui/table-card";
 import { ExtendedOrdersTable, type OrderRow } from "@/components/features/extended-orders-table";
 import { CargoSearchFilters } from "@/components/features/cargo-search-filters";
 
@@ -19,6 +20,7 @@ export function PlatformTripsPage({
   const [loading, setLoading] = useState(true);
 
   const filters = useMemo(() => ({
+    q: searchParams.get("q") || "",
     pickupCity: searchParams.get("pickupCity") || "",
     dropoffCity: searchParams.get("dropoffCity") || "",
     portCode: searchParams.get("portCode") || "",
@@ -27,11 +29,11 @@ export function PlatformTripsPage({
     containerType: searchParams.get("containerType") || "",
     minWeight: searchParams.get("minWeight") || "",
     maxWeight: searchParams.get("maxWeight") || "",
-    dangerous: searchParams.get("dangerous") || "",
     adrClass: searchParams.get("adrClass") || "",
     readyDateFrom: searchParams.get("readyDateFrom") || "",
-    readyDateTo: searchParams.get("readyDateTo") || "",
+    readyDatePlusDays: searchParams.get("readyDatePlusDays") || "",
     dropoffRadius: searchParams.get("dropoffRadius") || "",
+    packaging: searchParams.get("packaging") || "",
   }), [searchParams]);
 
   useEffect(() => {
@@ -71,19 +73,24 @@ export function PlatformTripsPage({
         />
       </Card>
 
-      <Card title="Доступные перевозки">
+      <TableCard tableId="marketplace-orders" title="Доступные перевозки" defaultFontSize={10}>
+        {!loading && (
+          <p className="text-sm text-muted-foreground mb-3">
+            Найдено <span className="font-semibold text-foreground">{orders.length}</span>{" "}
+            {orders.length === 1 ? "груз" : orders.length >= 2 && orders.length <= 4 ? "груза" : "грузов"}
+          </p>
+        )}
         {loading ? (
           <p className="text-muted-foreground py-8 text-center">Загрузка...</p>
         ) : (
           <ExtendedOrdersTable
             orders={orders}
             basePath={basePath}
-            showShipper
             hideStatus
             viewerVatMode={viewerVatMode}
           />
         )}
-      </Card>
+      </TableCard>
     </div>
   );
 }

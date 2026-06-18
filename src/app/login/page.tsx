@@ -1,17 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Truck, Package, FileText, Shield, ArrowRight } from "lucide-react";
 import { Button, Input } from "@/components/ui";
-import { Logo } from "@/components/ui/logo";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 
 const FEATURES = [
   { icon: Package, title: "Заявки и рейсы", desc: "Создание и отслеживание перевозок" },
-  { icon: FileText, title: "Документы онлайн", desc: "ТТН, POD, фото контейнера" },
   { icon: Truck, title: "Площадка перевозок", desc: "Поиск грузов и управление рейсами" },
-  { icon: Shield, title: "Взаиморасчёты", desc: "Счета и контроль оплат" },
+  { icon: FileText, title: "Документы онлайн", desc: "ТТН · ЦРМ · ТН" },
+  { icon: Shield, title: "Взаиморасчёты", desc: "Счета · УПД · Контроль оплат" },
 ];
 
 export default function LoginPage() {
@@ -20,6 +19,14 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [stats, setStats] = useState({ shippers: 0, carriers: 0, containers: 0 });
+
+  useEffect(() => {
+    fetch("/api/public/stats")
+      .then((r) => r.json())
+      .then((d) => setStats({ shippers: d.shippers ?? 0, carriers: d.carriers ?? 0, containers: d.containers ?? 0 }))
+      .catch(() => {});
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -48,8 +55,7 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      <header className="flex items-center justify-between px-6 py-4 lg:px-10">
-        <Logo width={180} height={48} />
+      <header className="flex items-center justify-end px-6 py-4 lg:px-10">
         <ThemeToggle lightBg />
       </header>
 
@@ -59,13 +65,21 @@ export default function LoginPage() {
           <div className="absolute -top-24 -right-24 h-96 w-96 rounded-full bg-brand/5 blur-3xl pointer-events-none" />
 
           <div className="relative z-10 max-w-lg">
-            <div className="inline-flex items-center gap-2 rounded-full bg-brand/10 px-4 py-1.5 text-xs font-medium text-brand mb-6">
-              <Truck size={14} />
-              РУСИНВЕСТ Онлайн
-            </div>
-            <h1 className="text-3xl lg:text-4xl font-bold text-foreground leading-tight mb-4">
-              Платформа управления логистикой
+            <h1 className="text-3xl lg:text-4xl font-bold text-foreground leading-tight mb-6">
+              Платформа управления контейнерной логистикой
             </h1>
+            <div className="grid grid-cols-3 gap-3 mb-6">
+              {[
+                { label: "Заказчики", value: stats.shippers },
+                { label: "Перевозчики", value: stats.carriers },
+                { label: "Контейнеров перевезено", value: stats.containers },
+              ].map((item) => (
+                <div key={item.label} className="rounded-2xl border border-border bg-surface px-3 py-4 text-center shadow-sm">
+                  <p className="text-2xl font-bold text-brand">{item.value}</p>
+                  <p className="text-xs text-muted-foreground mt-1 leading-tight">{item.label}</p>
+                </div>
+              ))}
+            </div>
             <p className="text-lg font-medium text-foreground/90 leading-relaxed mb-10">
               Единый личный кабинет для заказчиков, перевозчиков и водителей
             </p>
@@ -118,6 +132,7 @@ export default function LoginPage() {
                   ["dispatcher@rusinvest.ru", "Диспетчер"],
                   ["shipper@example.ru", "Заказчик"],
                   ["carrier@trans.ru", "Перевозчик"],
+                  ["line@admiral.ru", "Морская линия"],
                   ["driver@trans.ru", "Водитель"],
                 ].map(([em, role]) => (
                   <button key={em} type="button" onClick={() => { setEmail(em); setPassword("demo123"); }}

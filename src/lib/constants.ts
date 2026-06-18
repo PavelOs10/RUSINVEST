@@ -124,6 +124,7 @@ export const TRIP_STATUS_FLOW: string[] = [
 ];
 
 export const DRIVER_NEXT_STATUS: Record<string, string> = {
+  assigned: "accepted",
   accepted: "en_route",
   en_route: "at_pickup",
   at_pickup: "loaded",
@@ -132,6 +133,18 @@ export const DRIVER_NEXT_STATUS: Record<string, string> = {
   unloaded: "returned",
   returned: "completed",
 };
+
+export const DRIVER_WORKFLOW_STEPS = [
+  { status: "assigned", label: "Принять заказ", hint: "Подтвердите рейс и получите карточку погрузки" },
+  { status: "accepted", label: "Принят", hint: "Построен маршрут до точки погрузки" },
+  { status: "en_route", label: "В пути на погрузку", hint: "Отслеживание маршрута активно" },
+  { status: "at_pickup", label: "Прибыл на погрузку", hint: "Фиксация в радиусе 3 км от точки" },
+  { status: "loaded", label: "Погрузился", hint: "Фото контейнера с 3 сторон + маршрут до выгрузки" },
+  { status: "at_dropoff", label: "На выгрузке", hint: "Фиксация в радиусе 5 км — заказчик видит груз" },
+  { status: "unloaded", label: "Выгружен", hint: "Фото пустого контейнера" },
+  { status: "returned", label: "Тара сдана / обратка", hint: "Получить инструкцию или новый заказ" },
+  { status: "completed", label: "Завершён", hint: "Рейс закрыт" },
+] as const;
 
 export const STATUS_COLORS: Record<string, string> = {
   draft: "bg-slate-500/20 text-slate-300",
@@ -176,7 +189,7 @@ export function getDashboardPath(role: string) {
     case "shipper":
       return "/shipper";
     case "carrier_owner":
-      return "/carrier";
+      return "/carrier/home";
     case "driver_light":
       return "/driver";
     case "shipping_line":

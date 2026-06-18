@@ -1,7 +1,8 @@
 import prisma from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import { StatCard, Card } from "@/components/ui";
+import { StatCard } from "@/components/ui";
+import { TableCard } from "@/components/ui/table-card";
 import { TripsTable } from "@/components/features/tables";
 import { AlertTriangle, Truck, Package, Clock } from "lucide-react";
 import Link from "next/link";
@@ -22,7 +23,14 @@ export default async function DispatcherPage() {
         order: { select: { orderNumber: true, ratePrice: true } },
         carrierCompany: { select: { companyName: true } },
         assignedDriver: { select: { fullName: true } },
-        assignedVehicle: { select: { truckNumber: true } },
+        assignedVehicle: {
+          select: {
+            truckNumber: true,
+            displayName: true,
+            makeModel: true,
+            assignedTrailer: { select: { truckNumber: true, trailerNumber: true, displayName: true } },
+          },
+        },
       },
       orderBy: { createdAt: "desc" },
     }),
@@ -55,9 +63,9 @@ export default async function DispatcherPage() {
       </div>
 
       {recentTrips.length > 0 && (
-        <Card title="Проблемные рейсы">
-          <TripsTable trips={recentTrips} basePath="/dispatcher" />
-        </Card>
+        <TableCard tableId="dispatcher-issue-trips" title="Проблемные рейсы" defaultFontSize={12}>
+          <TripsTable trips={recentTrips} basePath="/dispatcher" tableId="dispatcher-issue-trips" />
+        </TableCard>
       )}
     </div>
   );

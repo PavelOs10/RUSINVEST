@@ -4,8 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button, Card, StatCard } from "@/components/ui";
+import { TableCard } from "@/components/ui/table-card";
 import { ExtendedOrdersTable, type OrderRow } from "@/components/features/extended-orders-table";
-import { OrderFilters } from "@/components/features/order-filters";
+import { ShipperOrdersFilters } from "@/components/features/shipper-orders-filters";
 import { SHIPPER_STATUS_GROUPS } from "@/lib/order-options";
 import { Truck, Clock, CheckCircle, Activity } from "lucide-react";
 
@@ -25,14 +26,13 @@ export function ShipperOrdersPage({
   const [loading, setLoading] = useState(true);
 
   const filters = useMemo(() => ({
+    q: searchParams.get("q") || "",
     pickupCity: searchParams.get("pickupCity") || "",
     dropoffCity: searchParams.get("dropoffCity") || "",
-    portCode: searchParams.get("portCode") || "",
-    orderDirection: searchParams.get("orderDirection") || "",
     containerType: searchParams.get("containerType") || "",
     minWeight: searchParams.get("minWeight") || "",
     maxWeight: searchParams.get("maxWeight") || "",
-    dangerous: searchParams.get("dangerous") || "",
+    readyDateFrom: searchParams.get("readyDateFrom") || "",
   }), [searchParams]);
 
   const activeGroup = searchParams.get("group") || "active";
@@ -54,10 +54,13 @@ export function ShipperOrdersPage({
       .catch(() => setStats({}));
   }, []);
 
-  function setFilter(key: string, value: string) {
-    const params = new URLSearchParams(searchParams.toString());
-    if (value) params.set(key, value);
-    else params.delete(key);
+  function applyFilters(values: Record<string, string>) {
+    const params = new URLSearchParams();
+    const group = searchParams.get("group") || "active";
+    params.set("group", group);
+    Object.entries(values).forEach(([key, value]) => {
+      if (value) params.set(key, value);
+    });
     router.push(`${basePath}?${params}`);
   }
 
@@ -85,11 +88,9 @@ export function ShipperOrdersPage({
           <h1 className="text-2xl font-bold">{title}</h1>
           <p className="text-muted-foreground">{companyName}</p>
         </div>
-        {title !== "Мои перевозки" && (
         <Link href={`${basePath}/orders/new`}>
           <Button size="lg">+ Новая заявка</Button>
         </Link>
-        )}
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -103,16 +104,20 @@ export function ShipperOrdersPage({
       </div>
 
       <Card>
-        <OrderFilters values={filters} onChange={setFilter} onReset={resetFilters} />
+        <ShipperOrdersFilters
+          initialValues={filters}
+          onApply={applyFilters}
+          onReset={resetFilters}
+        />
       </Card>
 
-      <Card title={SHIPPER_STATUS_GROUPS[activeGroup as keyof typeof SHIPPER_STATUS_GROUPS]?.label || "Заявки"}>
+      <TableCard tableId="shipper-orders" title={SHIPPER_STATUS_GROUPS[activeGroup as keyof typeof SHIPPER_STATUS_GROUPS]?.label || "Заявки"} defaultFontSize={10}>
         {loading ? (
           <p className="text-muted-foreground py-8 text-center">Загрузка...</p>
         ) : (
-          <ExtendedOrdersTable orders={orders} basePath={basePath} hideStatus />
+          <ExtendedOrdersTable orders={orders} basePath={basePath} variant="shipper" />
         )}
-      </Card>
+      </TableCard>
     </div>
   );
 }

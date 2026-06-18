@@ -53,6 +53,11 @@ enum AvailabilityStatus {
 enum DriverStatus {
   active
   inactive
+  on_trip
+  sick_leave
+  vacation
+  dismissed
+  maintenance
 }
 
 enum ContainerType {
@@ -98,6 +103,11 @@ enum OrderStatus {
   docs_pending
   closed
   dispute
+}
+
+enum OrderSource {
+  platform
+  carrier_own
 }
 
 enum TripType {
@@ -206,6 +216,7 @@ model Company {
   drivers        Driver[]
   shipperOrders  Order[]       @relation("ShipperOrders")
   carrierTrips   Trip[]        @relation("CarrierTrips")
+  carrierOwnOrders Order[]     @relation("CarrierOwnOrders")
   invoices       Invoice[]
   emptyEquipmentInstructions EmptyEquipmentInstruction[]
 
@@ -261,10 +272,16 @@ model Vehicle {
   availabilityStatus       AvailabilityStatus @default(free) @map("availability_status")
   driverId                 String?            @unique @map("driver_id")
   gpsEnabled               Boolean            @default(false) @map("gps_enabled")
+  avatarPath               String?            @map("avatar_path")
+  counterType              String?            @default("odometer") @map("counter_type")
+  secondCounterEnabled     Boolean            @default(false) @map("second_counter_enabled")
+  gibddFinesEnabled        Boolean            @default(false) @map("gibdd_fines_enabled")
+  fuelSettings             Json?              @map("fuel_settings")
   notes                    String?
 
   company         Company  @relation(fields: [companyId], references: [id])
   driver          Driver?  @relation(fields: [driverId], references: [id])
+  assignedDriver  Driver?  @relation("DriverAssignedVehicle")
   assignedTrailer Vehicle?  @relation("TruckTrailer", fields: [assignedTrailerId], references: [id])
   coupledTruck    Vehicle?  @relation("TruckTrailer")
   trips           Trip[]
@@ -275,19 +292,62 @@ model Vehicle {
 model Driver {
   id                 String       @id @default(uuid())
   companyId          String       @map("company_id")
+  lastName           String?      @map("last_name")
+  firstName          String?      @map("first_name")
+  middleName         String?      @map("middle_name")
   fullName           String       @map("full_name")
   phone              String
+  birthDate          DateTime?    @map("birth_date") @db.Date
+  inn                String?
+  citizenship        String?
+  snils              String?
+  avatarPath         String?      @map("avatar_path")
   licenseNumber      String?      @map("license_number")
+  rating             Float?       @default(4.5)
   status             DriverStatus @default(active)
   currentLocation    String?      @map("current_location")
-  assignedVehicleId  String?      @map("assigned_vehicle_id")
+  assignedVehicleId  String?      @unique @map("assigned_vehicle_id")
   notes              String?
 
-  company  Company  @relation(fields: [companyId], references: [id])
-  vehicle  Vehicle?
-  trips    Trip[]
+  company           Company                  @relation(fields: [companyId], references: [id])
+  vehicle           Vehicle?
+  assignedVehicle   Vehicle?                 @relation("DriverAssignedVehicle", fields: [assignedVehicleId], references: [id])
+  trips             Trip[]
+  phones            DriverPhone[]
+  identityDocuments DriverIdentityDocument[]
 
   @@map("drivers")
+}
+
+model DriverPhone {
+  id        String @id @default(uuid())
+  driverId  String @map("driver_id")
+  phone     String
+  label     String?
+  sortOrder Int    @default(0) @map("sort_order")
+
+  driver Driver @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  @@map("driver_phones")
+}
+
+model DriverIdentityDocument {
+  id                  String    @id @default(uuid())
+  driverId            String    @map("driver_id")
+  documentType        String    @map("document_type")
+  series              String?
+  number              String
+  divisionCode        String?   @map("division_code")
+  issueDate           DateTime? @map("issue_date") @db.Date
+  expiryDate          DateTime? @map("expiry_date") @db.Date
+  issuedBy            String?   @map("issued_by")
+  registrationAddress String?   @map("registration_address")
+  isPrimary           Boolean   @default(false) @map("is_primary")
+  sortOrder           Int       @default(0) @map("sort_order")
+
+  driver Driver @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  @@map("driver_identity_documents")
 }
 
 model Order {
@@ -321,6 +381,7 @@ model Order {
   portCode                 String?       @map("port_code")
   containerTypeDetailed    String?       @map("container_type_detailed")
   cargoWeight              Float?        @map("cargo_weight")
+  cargoWeightMin           Float?        @map("cargo_weight_min")
   totalWeightEstimate      Float?        @map("total_weight_estimate")
   customsRegime            CustomsRegime? @map("customs_regime")
   customsAddress           String?       @map("customs_address")
@@ -337,11 +398,19 @@ model Order {
   deliveryTime             String?       @map("delivery_time")
   distanceKm               Float?        @map("distance_km")
   dropoffContact           String?       @map("dropoff_contact")
+  dropoffContactName       String?       @map("dropoff_contact_name")
+  acceptedVatModes         String[]      @default([]) @map("accepted_vat_modes")
+  orderSource              OrderSource   @default(platform) @map("order_source")
+  ownerCarrierCompanyId    String?       @map("owner_carrier_company_id")
+  externalCustomerName     String?       @map("external_customer_name")
+  externalCustomerPhone    String?       @map("external_customer_phone")
+  externalCustomerInn      String?       @map("external_customer_inn")
   createdAt                DateTime      @default(now()) @map("created_at")
 
-  shipperCompany Company @relation("ShipperOrders", fields: [shipperCompanyId], references: [id])
-  createdBy      User    @relation("CreatedOrders", fields: [createdByUserId], references: [id])
-  trips          Trip[]
+  shipperCompany      Company @relation("ShipperOrders", fields: [shipperCompanyId], references: [id])
+  ownerCarrierCompany Company? @relation("CarrierOwnOrders", fields: [ownerCarrierCompanyId], references: [id])
+  createdBy           User    @relation("CreatedOrders", fields: [createdByUserId], references: [id])
+  trips               Trip[]
   backhaulSuggestions BackhaulSuggestion[]
 
   @@map("orders")

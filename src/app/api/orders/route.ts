@@ -4,6 +4,7 @@ import prisma from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { apiSuccess, handleApiError } from "@/lib/api-helpers";
 import { estimateCityDistance } from "@/lib/distances";
+import { getOrderRouteCities } from "@/lib/order-options";
 import { generateOrderNumber } from "@/lib/services";
 import {
   buildOrderWhereFromParams,
@@ -30,7 +31,8 @@ const orderInclude = {
         select: {
           truckNumber: true,
           displayName: true,
-          assignedTrailer: { select: { truckNumber: true, displayName: true } },
+          makeModel: true,
+          assignedTrailer: { select: { truckNumber: true, trailerNumber: true, displayName: true } },
         },
       },
       dispatcher: { select: { fullName: true } },
@@ -78,6 +80,12 @@ function buildOrderData(
     dropoffAddress: body.dropoffAddress as string,
     dropoffCity,
     dropoffContact: (body.dropoffContact as string) || null,
+    dropoffContactName: (body.dropoffContactName as string) || null,
+    acceptedVatModes: Array.isArray(body.acceptedVatModes)
+      ? (body.acceptedVatModes as string[])
+      : body.vatMode
+        ? [body.vatMode as string]
+        : [],
     dropoffCoordinates: (body.dropoffCoordinates as string) || null,
     pickupContact: (body.pickupContact as string) || null,
     returnContainerRequired: (body.returnContainerRequired as boolean) ?? false,
@@ -94,17 +102,26 @@ function buildOrderData(
     orderDirection: body.orderDirection as OrderDirection,
     portCode: body.portCode as string,
     cargoWeight: body.cargoWeight as number,
+    cargoWeightMin: body.cargoWeightMin != null ? Number(body.cargoWeightMin) : null,
     totalWeightEstimate: body.totalWeightEstimate as number,
     customsRegime: body.customsRegime as CustomsRegime,
     customsAddress: body.customsAddress as string,
     shippingLine: body.shippingLine as string,
     vatMode: body.vatMode as VatMode,
-    packaging: body.packaging as string,
+    packaging: (body.packaging as string) || null,
     isDangerousCargo: (body.isDangerousCargo as boolean) ?? false,
     adrClasses: Array.isArray(adrClassesRaw) ? adrClassesRaw.map(Number) : [],
     dropoffRadiusKm: body.dropoffRadiusKm ? Number(body.dropoffRadiusKm) : null,
     containerCarryMode: (body.containerCarryMode as string) || null,
-    distanceKm: estimateCityDistance(pickupCity, dropoffCity),
+    distanceKm: (() => {
+      const { from, to } = getOrderRouteCities({
+        pickupCity,
+        dropoffCity,
+        portCode: body.portCode as string,
+        orderDirection: body.orderDirection as string,
+      });
+      return estimateCityDistance(from, to);
+    })(),
   };
 }
 
@@ -147,9 +164,21 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
 
     if (searchParams.get("stats") === "1" && (session.role === "shipper" || session.role === "shipping_line")) {
-      const base = session.role === "shipping_line"
-        ? {}
-        : { shipperCompanyId: session.companyId };
+      const base: Record<string, unknown> =
+        session.role === "shipping_line"
+          ? {}
+          : { shipperCompanyId: session.companyId };
+
+      if (session.role === "shipping_line") {
+        const company = await prisma.company.findUnique({
+          where: { id: session.companyId },
+          select: { shippingLineName: true },
+        });
+        if (company?.shippingLineName) {
+          base.shippingLine = company.shippingLineName;
+        }
+      }
+
       const all = await prisma.order.findMany({
         where: base,
         select: { status: true, trips: { select: { carrierCompanyId: true } } },
@@ -171,7 +200,9 @@ export async function GET(request: NextRequest) {
       return apiSuccess({ active, in_progress: inProgress, waiting, completed });
     }
 
-    const baseWhere: Record<string, unknown> = {};
+    const baseWhere: Record<string, unknown> = {
+      orderSource: "platform",
+    };
     const scope = searchParams.get("scope");
     const group = searchParams.get("group");
 
@@ -215,11 +246,13 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await requireSession(["shipper", "dispatcher", "admin"] as UserRole[]);
+    const session = await requireSession(["shipper", "shipping_line", "dispatcher", "admin"] as UserRole[]);
     const body = await request.json();
 
-    const shipperCompanyId =
-      session.role === "shipper" ? session.companyId : body.shipperCompanyId;
+    let shipperCompanyId =
+      session.role === "shipper" || session.role === "shipping_line"
+        ? session.companyId
+        : body.shipperCompanyId;
 
     if (!shipperCompanyId) throw new Error("Не указан заказчик");
 

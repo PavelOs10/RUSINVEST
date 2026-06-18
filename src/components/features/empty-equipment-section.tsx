@@ -32,7 +32,7 @@ export function EmptyEquipmentSection() {
   }
 
   return (
-    <Card title="Сдача порожнего оборудования">
+    <Card>
       <div className="space-y-4 text-sm">
         <p className="text-muted-foreground">
           Скачайте шаблон Excel, заполните инструкцию по сдаче порожних контейнеров и загрузите файл обратно.

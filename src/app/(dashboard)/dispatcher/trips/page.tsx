@@ -1,7 +1,7 @@
 import prisma from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import { Card } from "@/components/ui";
+import { TableCard } from "@/components/ui/table-card";
 import { TripsTable } from "@/components/features/tables";
 import Link from "next/link";
 
@@ -27,7 +27,14 @@ export default async function DispatcherTripsPage({
       order: { select: { orderNumber: true, ratePrice: true } },
       carrierCompany: { select: { companyName: true } },
       assignedDriver: { select: { fullName: true } },
-      assignedVehicle: { select: { truckNumber: true } },
+      assignedVehicle: {
+        select: {
+          truckNumber: true,
+          displayName: true,
+          makeModel: true,
+          assignedTrailer: { select: { truckNumber: true, trailerNumber: true, displayName: true } },
+        },
+      },
     },
     orderBy: { createdAt: "desc" },
   });
@@ -49,9 +56,9 @@ export default async function DispatcherTripsPage({
         ))}
       </div>
 
-      <Card>
-        <TripsTable trips={trips} basePath="/dispatcher" />
-      </Card>
+      <TableCard tableId="dispatcher-trips" title="Рейсы" defaultFontSize={12}>
+        <TripsTable trips={trips} basePath="/dispatcher" tableId="dispatcher-trips" />
+      </TableCard>
     </div>
   );
 }

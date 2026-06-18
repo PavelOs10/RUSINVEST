@@ -3,6 +3,7 @@ import { requireSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { Card, Badge } from "@/components/ui";
 import { TripDetailActions } from "@/components/features/trip-actions";
+import { DriverWorkflowPanel } from "@/components/features/driver-workflow-panel";
 import { TripTimeline } from "@/components/features/tables";
 import { DocumentUpload, DocumentListItem } from "@/components/features/document-upload";
 import { TRIP_STATUS_LABELS } from "@/lib/constants";
@@ -68,6 +69,8 @@ export default async function DriverPage() {
           {trip.issueComment || "Рейс помечен как проблемный"}
         </div>
       )}
+
+      <DriverWorkflowPanel currentStatus={trip.status} />
 
       <TripDetailActions trip={toTripActionProps(trip)} vehicles={[]} drivers={[]} role="driver_light" />
 

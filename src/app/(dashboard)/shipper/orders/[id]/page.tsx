@@ -14,6 +14,7 @@ import {
   formatRatePerKm,
   formatPickupDateRange,
   estimateTotalWeight,
+  formatCargoWeightDisplay,
   getPortLabel,
   formatAdrClasses,
   getCarryModeLabel,
@@ -58,6 +59,7 @@ export default async function ShipperOrderDetailPage({ params }: { params: Promi
   const trip = order.trips[0];
   const acceptEvent = trip?.events.find((e) => e.eventType === "accepted");
   const totalWeight = order.totalWeightEstimate ?? estimateTotalWeight(order.cargoWeight, order.containerTypeDetailed);
+  const weightDisplay = formatCargoWeightDisplay(order);
 
   return (
     <div className="space-y-6">
@@ -93,12 +95,13 @@ export default async function ShipperOrderDetailPage({ params }: { params: Promi
             {order.orderDirection === "export_backhaul" && (
               <div><dt className="text-muted-foreground">Порт выгрузки</dt><dd>{getPortLabel(order.portCode) || "—"}</dd></div>
             )}
-            <div><dt className="text-muted-foreground">Тип контейнера / вес</dt><dd>{getContainerLabel(order.containerTypeDetailed)} · {order.cargoWeight ? `${order.cargoWeight} кг` : "—"}{totalWeight ? ` (с тарой ~${totalWeight} кг)` : ""}</dd></div>
+            <div><dt className="text-muted-foreground">Тип контейнера / вес</dt><dd>{getContainerLabel(order.containerTypeDetailed)} · {weightDisplay.cargo}{weightDisplay.tare ? ` (${weightDisplay.tare})` : ""}</dd></div>
+            {order.packaging && <div><dt className="text-muted-foreground">Упаковка</dt><dd>{order.packaging}</dd></div>}
             <div><dt className="text-muted-foreground">Даты погрузки</dt><dd>{formatPickupDateRange(order.readyDate, order.pickupTimeWindowTo)}</dd></div>
             <div><dt className="text-muted-foreground">Дата и время доставки</dt><dd>{order.deliveryDate ? `${formatDate(order.deliveryDate)}${order.deliveryTime ? ` ${order.deliveryTime}` : ""}` : "—"}</dd></div>
-            {order.isDangerousCargo && (
+            {order.adrClasses?.length ? (
               <div><dt className="text-muted-foreground">ADR</dt><dd>{formatAdrClasses(order.adrClasses)}</dd></div>
-            )}
+            ) : null}
             {order.containerCarryMode && (
               <div><dt className="text-muted-foreground">Способ перевозки 20'</dt><dd>{getCarryModeLabel(order.containerCarryMode)}</dd></div>
             )}

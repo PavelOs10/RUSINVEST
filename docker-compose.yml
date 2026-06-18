@@ -25,7 +25,7 @@ services:
       DATABASE_URL: postgresql://rusinvest:rusinvest_secret@postgres:5432/rusinvest?schema=public
       JWT_SECRET: ${JWT_SECRET:-change-this-in-production-to-a-long-random-string}
       UPLOAD_DIR: /app/uploads
-      NEXT_PUBLIC_APP_NAME: "РУСИНВЕСТ Онлайн"
+      NEXT_PUBLIC_APP_NAME: "РУСИНВЕСТ"
       NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
     volumes:

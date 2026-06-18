@@ -65,7 +65,7 @@ export function Logo({
     <LogoFrame backdrop={useBackdrop}>
       <Image
         src="/logos/logo-dark.png"
-        alt="РУСИНВЕСТ Онлайн"
+        alt="РУСИНВЕСТ"
         width={width}
         height={height}
         className={cn("shrink-0", className)}
@@ -82,7 +82,7 @@ export function NavLogo() {
     <LogoFrame backdrop={theme === "dark"}>
       <Image
         src="/logos/logo-dark.png"
-        alt="РУСИНВЕСТ Онлайн"
+        alt="РУСИНВЕСТ"
         width={168}
         height={44}
         className="h-9 w-auto shrink-0"

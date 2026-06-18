@@ -30,10 +30,11 @@ export default async function AdminPage() {
         <StatCard title="Рейсы" value={trips} icon={<Truck size={22} />} />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[
           { href: "/admin/companies", title: "Компании", desc: "Список организаций на платформе" },
           { href: "/admin/users", title: "Пользователи", desc: "Создание, поиск и управление учётными записями" },
+          { href: "/admin/carrier-own-orders", title: "Заявки вне платформы", desc: "Собственные журналы перевозчиков" },
           { href: "/admin/analytics", title: "Аналитика", desc: "KPI и отчёты" },
         ].map((item) => (
           <Link

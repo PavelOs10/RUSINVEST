@@ -1,7 +1,15 @@
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
-import { apiSuccess, handleApiError } from "@/lib/api-helpers";
+import { apiError, apiSuccess, handleApiError } from "@/lib/api-helpers";
+import {
+  buildDriverCoreData,
+  replaceDriverIdentityDocuments,
+  replaceDriverPhones,
+  syncDriverVehicle,
+  type DriverPayload,
+  driverDetailInclude,
+} from "@/lib/driver-service";
 
 const vehicleInclude = {
   driver: { select: { fullName: true } },
@@ -23,9 +31,8 @@ export async function GET(request: NextRequest) {
       }),
       prisma.driver.findMany({
         where: { companyId },
-        include: {
-          vehicle: { select: { id: true, displayName: true, truckNumber: true, assignedTrailerId: true } },
-        },
+        include: driverDetailInclude,
+        orderBy: { fullName: "asc" },
       }),
     ]);
 
@@ -45,9 +52,11 @@ function vehicleDataFromBody(body: Record<string, unknown>, kind: "truck" | "tra
     makeModel: body.makeModel as string | undefined,
     vin: body.vin as string | undefined,
     stsNumber: body.stsNumber as string | undefined,
-    requisites: body.requisites as string | undefined,
     garageNumber: body.garageNumber as string | undefined,
     odometerKm: body.odometerKm as number | undefined,
+    counterType: (body.counterType as string) || "odometer",
+    secondCounterEnabled: (body.secondCounterEnabled as boolean) ?? false,
+    gibddFinesEnabled: (body.gibddFinesEnabled as boolean) ?? false,
     fleetStatus: (body.fleetStatus as string) || "active",
     bodyType: body.bodyType as string | undefined,
     ownershipType: body.ownershipType as string | undefined,
@@ -59,6 +68,7 @@ function vehicleDataFromBody(body: Record<string, unknown>, kind: "truck" | "tra
     currentCity: body.currentCity as string | undefined,
     gpsEnabled: (body.gpsEnabled as boolean) ?? false,
     notes: body.notes as string | undefined,
+    fuelSettings: body.fuelSettings ?? undefined,
   };
 }
 
@@ -81,25 +91,33 @@ export async function POST(request: NextRequest) {
     }
 
     if (body.type === "driver") {
-      const assignedVehicleId = body.assignedVehicleId || null;
-      const driver = await prisma.driver.create({
-        data: {
-          companyId,
-          fullName: body.fullName,
-          phone: body.phone,
-          licenseNumber: body.licenseNumber,
-          currentLocation: body.currentLocation,
-          assignedVehicleId,
-          notes: body.notes,
-        },
-      });
-
-      if (assignedVehicleId) {
-        await prisma.vehicle.update({
-          where: { id: assignedVehicleId },
-          data: { driverId: driver.id },
-        });
+      const payload = body as DriverPayload & { type: string };
+      if (!payload.firstName?.trim() || !payload.lastName?.trim()) {
+        return apiError("Укажите фамилию и имя");
       }
+      if (!payload.phones?.some((p) => p.phone?.trim())) {
+        return apiError("Добавьте хотя бы один телефон");
+      }
+      const primaryDoc = payload.identityDocuments?.find((d) => d.number?.trim());
+      if (!primaryDoc) {
+        return apiError("Укажите основное удостоверение личности");
+      }
+
+      const core = buildDriverCoreData(payload);
+      const driver = await prisma.$transaction(async (tx) => {
+        const created = await tx.driver.create({
+          data: { companyId, ...core },
+        });
+        await replaceDriverPhones(tx, created.id, payload.phones);
+        await replaceDriverIdentityDocuments(tx, created.id, payload.identityDocuments);
+        if (core.assignedVehicleId) {
+          await syncDriverVehicle(tx, companyId, created.id, core.assignedVehicleId);
+        }
+        return tx.driver.findUniqueOrThrow({
+          where: { id: created.id },
+          include: driverDetailInclude,
+        });
+      });
 
       return apiSuccess(driver, 201);
     }

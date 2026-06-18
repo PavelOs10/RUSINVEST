@@ -2,17 +2,21 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Card } from "@/components/ui";
+import { Card, Button } from "@/components/ui";
+import { TableCard } from "@/components/ui/table-card";
 import { ExtendedOrdersTable, type OrderRow } from "@/components/features/extended-orders-table";
 import { CargoSearchFilters } from "@/components/features/cargo-search-filters";
+import { Bell } from "lucide-react";
 
 export function CarrierMarketplacePage({ viewerVatMode }: { viewerVatMode?: string | null }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [backhaulHint, setBackhaulHint] = useState<string | null>(null);
 
   const filters = useMemo(() => ({
+    q: searchParams.get("q") || "",
     pickupCity: searchParams.get("pickupCity") || "",
     dropoffCity: searchParams.get("dropoffCity") || "",
     portCode: searchParams.get("portCode") || "",
@@ -21,11 +25,14 @@ export function CarrierMarketplacePage({ viewerVatMode }: { viewerVatMode?: stri
     containerType: searchParams.get("containerType") || "",
     minWeight: searchParams.get("minWeight") || "",
     maxWeight: searchParams.get("maxWeight") || "",
-    dangerous: searchParams.get("dangerous") || "",
     adrClass: searchParams.get("adrClass") || "",
     readyDateFrom: searchParams.get("readyDateFrom") || "",
     readyDateTo: searchParams.get("readyDateTo") || "",
+    readyDatePlusDays: searchParams.get("readyDatePlusDays") || "",
     dropoffRadius: searchParams.get("dropoffRadius") || "",
+    packaging: searchParams.get("packaging") || "",
+    deliveryDate: searchParams.get("deliveryDate") || "",
+    deliveryTime: searchParams.get("deliveryTime") || "",
   }), [searchParams]);
 
   useEffect(() => {
@@ -36,6 +43,26 @@ export function CarrierMarketplacePage({ viewerVatMode }: { viewerVatMode?: stri
       .then((r) => r.json())
       .then((data) => setOrders(Array.isArray(data) ? data : []))
       .finally(() => setLoading(false));
+  }, [searchParams]);
+
+  useEffect(() => {
+    const dropoff = searchParams.get("dropoffCity");
+    if (!dropoff) {
+      setBackhaulHint(null);
+      return;
+    }
+    fetch(`/api/backhaul?city=${encodeURIComponent(dropoff)}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.suggestedPickup) {
+          setBackhaulHint(
+            `Обратный груз: при выгрузке в «${dropoff}» ищите погрузку в «${data.suggestedPickup}» или по пути.`
+          );
+        } else {
+          setBackhaulHint(`Подсказка: грузы с погрузкой в «${dropoff}» и выгрузкой в порт Новороссийск.`);
+        }
+      })
+      .catch(() => setBackhaulHint(null));
   }, [searchParams]);
 
   function applySearch(values: Record<string, string>) {
@@ -52,10 +79,27 @@ export function CarrierMarketplacePage({ viewerVatMode }: { viewerVatMode?: stri
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Поиск грузов</h1>
-        <p className="text-muted-foreground">Активные заявки без назначенного перевозчика</p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">Поиск грузов</h1>
+          <p className="text-muted-foreground">Активные заявки без назначенного перевозчика</p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="gap-1.5"
+          onClick={() => alert("Уведомления о новых грузах по маршруту — в разработке (Telegram-бот).")}
+        >
+          <Bell size={16} />
+          Уведомлять о грузах
+        </Button>
       </div>
+
+      {backhaulHint && (
+        <div className="rounded-xl border border-brand/20 bg-brand/5 px-4 py-3 text-sm text-foreground">
+          {backhaulHint}
+        </div>
+      )}
 
       <Card>
         <CargoSearchFilters
@@ -65,19 +109,24 @@ export function CarrierMarketplacePage({ viewerVatMode }: { viewerVatMode?: stri
         />
       </Card>
 
-      <Card title="Доступные перевозки">
+      <TableCard tableId="marketplace-orders" title="Доступные перевозки" defaultFontSize={10}>
+        {!loading && (
+          <p className="text-sm text-muted-foreground mb-3">
+            Найдено <span className="font-semibold text-foreground">{orders.length}</span>{" "}
+            {orders.length === 1 ? "груз" : orders.length >= 2 && orders.length <= 4 ? "груза" : "грузов"}
+          </p>
+        )}
         {loading ? (
           <p className="text-muted-foreground py-8 text-center">Загрузка...</p>
         ) : (
           <ExtendedOrdersTable
             orders={orders}
             basePath="/carrier"
-            showShipper
             showCarrierActions
             viewerVatMode={viewerVatMode}
           />
         )}
-      </Card>
+      </TableCard>
     </div>
   );
 }

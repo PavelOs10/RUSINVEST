@@ -17,9 +17,17 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "РУСИНВЕСТ Онлайн — Платформа управления логистикой",
+  title: "РУСИНВЕСТ — Платформа управления контейнерной логистикой",
   description: "Платформа управления логистикой и рейсами — умный хаб для планирования, контроля и оптимизации перевозок",
-  icons: { icon: "/logos/logo-mark.png" },
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "48x48" },
+      { url: "/icon.png", type: "image/png", sizes: "32x32" },
+      { url: "/favicon.svg", type: "image/svg+xml" },
+    ],
+    shortcut: "/favicon.ico",
+    apple: "/apple-icon.png",
+  },
 };
 
 export default function RootLayout({

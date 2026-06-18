@@ -1,7 +1,15 @@
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
-import { apiSuccess, handleApiError } from "@/lib/api-helpers";
+import { apiError, apiSuccess, handleApiError } from "@/lib/api-helpers";
+import {
+  buildDriverCoreData,
+  replaceDriverIdentityDocuments,
+  replaceDriverPhones,
+  syncDriverVehicle,
+  type DriverPayload,
+  driverDetailInclude,
+} from "@/lib/driver-service";
 
 const vehicleInclude = {
   driver: { select: { fullName: true } },
@@ -17,11 +25,17 @@ export async function GET(
     const session = await requireSession(["carrier_owner", "admin"]);
     const { id } = await params;
 
+    const driver = await prisma.driver.findFirst({
+      where: { id, companyId: session.companyId },
+      include: driverDetailInclude,
+    });
+    if (driver) return apiSuccess(driver);
+
     const vehicle = await prisma.vehicle.findFirst({
       where: { id, companyId: session.companyId },
       include: vehicleInclude,
     });
-    if (!vehicle) throw new Error("ТС не найдено");
+    if (!vehicle) throw new Error("Не найдено");
 
     return apiSuccess(vehicle);
   } catch (error) {
@@ -44,38 +58,38 @@ export async function PATCH(
       });
       if (!driver) throw new Error("Водитель не найден");
 
-      const assignedVehicleId = body.assignedVehicleId || null;
-
-      if (assignedVehicleId) {
-        await prisma.vehicle.updateMany({
-          where: { companyId: session.companyId, driverId: driver.id },
-          data: { driverId: null },
-        });
-        await prisma.vehicle.update({
-          where: { id: assignedVehicleId },
-          data: { driverId: driver.id },
-        });
-      } else {
-        await prisma.vehicle.updateMany({
-          where: { companyId: session.companyId, driverId: driver.id },
-          data: { driverId: null },
-        });
+      const payload = body as DriverPayload & { entityType: string };
+      if (!payload.firstName?.trim() || !payload.lastName?.trim()) {
+        return apiError("Укажите фамилию и имя");
+      }
+      if (!payload.phones?.some((p) => p.phone?.trim())) {
+        return apiError("Добавьте хотя бы один телефон");
+      }
+      if (!payload.identityDocuments?.some((d) => d.number?.trim())) {
+        return apiError("Укажите удостоверение личности");
       }
 
-      const updated = await prisma.driver.update({
-        where: { id },
-        data: {
-          fullName: body.fullName ?? driver.fullName,
-          phone: body.phone ?? driver.phone,
-          licenseNumber: body.licenseNumber ?? driver.licenseNumber,
-          assignedVehicleId,
-          notes: body.notes ?? driver.notes,
-          currentLocation: body.currentLocation ?? driver.currentLocation,
-        },
-        include: {
-          vehicle: { select: { id: true, displayName: true, truckNumber: true } },
-        },
+      const core = buildDriverCoreData(payload);
+      const updated = await prisma.$transaction(async (tx) => {
+        await tx.driver.update({
+          where: { id },
+          data: core,
+        });
+        await replaceDriverPhones(tx, id, payload.phones);
+        await replaceDriverIdentityDocuments(tx, id, payload.identityDocuments);
+        await syncDriverVehicle(tx, session.companyId, id, core.assignedVehicleId);
+        return tx.driver.findUniqueOrThrow({
+          where: { id },
+          include: driverDetailInclude,
+        });
       });
+
+      if (body.assignedTrailerId && core.assignedVehicleId) {
+        await prisma.vehicle.update({
+          where: { id: core.assignedVehicleId },
+          data: { assignedTrailerId: body.assignedTrailerId || null },
+        });
+      }
 
       return apiSuccess(updated);
     }
@@ -106,9 +120,11 @@ export async function PATCH(
         makeModel: body.makeModel ?? vehicle.makeModel,
         vin: body.vin ?? vehicle.vin,
         stsNumber: body.stsNumber ?? vehicle.stsNumber,
-        requisites: body.requisites ?? vehicle.requisites,
         garageNumber: body.garageNumber ?? vehicle.garageNumber,
         odometerKm: body.odometerKm ?? vehicle.odometerKm,
+        counterType: body.counterType ?? vehicle.counterType,
+        secondCounterEnabled: body.secondCounterEnabled ?? vehicle.secondCounterEnabled,
+        gibddFinesEnabled: body.gibddFinesEnabled ?? vehicle.gibddFinesEnabled,
         fleetStatus: body.fleetStatus ?? vehicle.fleetStatus,
         bodyType: body.bodyType ?? vehicle.bodyType,
         ownershipType: body.ownershipType ?? vehicle.ownershipType,
@@ -117,11 +133,48 @@ export async function PATCH(
         currentCity: body.currentCity ?? vehicle.currentCity,
         availabilityStatus: body.availabilityStatus ?? vehicle.availabilityStatus,
         notes: body.notes ?? vehicle.notes,
+        fuelSettings: body.fuelSettings !== undefined ? body.fuelSettings : vehicle.fuelSettings,
       },
       include: vehicleInclude,
     });
 
     return apiSuccess(updated);
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = await requireSession(["carrier_owner", "admin"]);
+    const { id } = await params;
+    const entityType = new URL(request.url).searchParams.get("entityType") || "driver";
+
+    if (entityType === "driver") {
+      const driver = await prisma.driver.findFirst({
+        where: { id, companyId: session.companyId },
+      });
+      if (!driver) return apiError("Водитель не найден", 404);
+
+      const activeTrips = await prisma.trip.count({
+        where: { assignedDriverId: id, status: { not: "completed" } },
+      });
+      if (activeTrips > 0) {
+        return apiError("Нельзя удалить водителя с активными рейсами");
+      }
+
+      await prisma.vehicle.updateMany({
+        where: { companyId: session.companyId, driverId: id },
+        data: { driverId: null },
+      });
+      await prisma.driver.delete({ where: { id } });
+      return apiSuccess({ ok: true });
+    }
+
+    return apiError("Удаление доступно только для водителей");
   } catch (error) {
     return handleApiError(error);
   }

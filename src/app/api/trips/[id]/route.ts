@@ -140,12 +140,15 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         });
       }
 
-      if (newStatus === "unloaded") {
+      if (newStatus === "unloaded" && trip.order.orderSource !== "carrier_own") {
         await generateBackhaulSuggestions(id);
       }
 
       if (newStatus === "completed") {
-        const docsComplete = await checkTripDocumentsComplete(id);
+        const docsComplete =
+          trip.order.orderSource === "carrier_own"
+            ? true
+            : await checkTripDocumentsComplete(id);
         const orderStatus = docsComplete ? "closed" : "docs_pending";
         await prisma.order.update({ where: { id: trip.orderId }, data: { status: orderStatus } });
 
@@ -156,17 +159,19 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
           update: finance,
         });
 
-        const invoiceNumber = await generateInvoiceNumber();
-        await prisma.invoice.create({
-          data: {
-            invoiceNumber,
-            companyId: trip.order.shipperCompanyId,
-            tripId: id,
-            amount: finance.revenueAmount,
-            dueDate: new Date(Date.now() + 14 * 86400000),
-            description: `Оплата рейса ${trip.order.orderNumber}`,
-          },
-        });
+        if (trip.order.orderSource !== "carrier_own") {
+          const invoiceNumber = await generateInvoiceNumber();
+          await prisma.invoice.create({
+            data: {
+              invoiceNumber,
+              companyId: trip.order.shipperCompanyId,
+              tripId: id,
+              amount: finance.revenueAmount,
+              dueDate: new Date(Date.now() + 14 * 86400000),
+              description: `Оплата рейса ${trip.order.orderNumber}`,
+            },
+          });
+        }
       }
 
       return apiSuccess(updated);

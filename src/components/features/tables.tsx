@@ -1,12 +1,19 @@
+"use client";
+
 import { Badge } from "@/components/ui";
 import { ORDER_STATUS_LABELS, TRIP_STATUS_LABELS, TRIP_EVENT_LABELS } from "@/lib/constants";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
+import { formatVehiclePlate, formatTrailerPlate } from "@/lib/order-options";
+import { useResizableColumns } from "@/hooks/use-resizable-columns";
+import { useTableFontSize } from "@/hooks/use-table-font-size";
+import { ResizableTh } from "@/components/ui/resizable-th";
 import Link from "next/link";
 
 export function OrdersTable({
   orders,
   basePath,
   showShipper = false,
+  tableId = "dispatcher-orders",
 }: {
   orders: Array<{
     id: string;
@@ -21,23 +28,44 @@ export function OrdersTable({
   }>;
   basePath: string;
   showShipper?: boolean;
+  tableId?: string;
 }) {
+  const defaults: Record<string, number> = showShipper
+    ? { orderNumber: 10, route: 22, container: 10, date: 12, rate: 12, shipper: 18, status: 16 }
+    : { orderNumber: 12, route: 24, container: 12, date: 14, rate: 14, status: 18 };
+  const cols = useResizableColumns(tableId, defaults);
+  const { fontSizePx } = useTableFontSize(tableId, 12);
+
   if (!orders.length) {
     return <p className="text-sm text-muted-foreground py-8 text-center">Заявок не найдено</p>;
   }
 
+  const w = cols.widths;
+  const th = "pb-3 pr-4 font-medium text-muted-foreground";
+
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
+      <table
+        data-table-id={tableId}
+        className="w-full table-fixed min-w-[700px]"
+        style={{ fontSize: `${fontSizePx}px` }}
+      >
+        <colgroup>
+          {Object.entries(w).map(([k, pct]) => (
+            <col key={k} style={{ width: `${pct}%` }} />
+          ))}
+        </colgroup>
         <thead>
-          <tr className="border-b border-border text-left text-muted-foreground">
-            <th className="pb-3 pr-4 font-medium">№</th>
-            <th className="pb-3 pr-4 font-medium">Маршрут</th>
-            <th className="pb-3 pr-4 font-medium">Контейнер</th>
-            <th className="pb-3 pr-4 font-medium">Дата</th>
-            <th className="pb-3 pr-4 font-medium">Ставка</th>
-            {showShipper && <th className="pb-3 pr-4 font-medium">Заказчик</th>}
-            <th className="pb-3 font-medium">Статус</th>
+          <tr className="border-b border-border text-left">
+            <ResizableTh colKey="orderNumber" width={w.orderNumber} onResizeStart={cols.startResize} className={th}>№</ResizableTh>
+            <ResizableTh colKey="route" width={w.route} onResizeStart={cols.startResize} className={th}>Маршрут</ResizableTh>
+            <ResizableTh colKey="container" width={w.container} onResizeStart={cols.startResize} className={th}>Контейнер</ResizableTh>
+            <ResizableTh colKey="date" width={w.date} onResizeStart={cols.startResize} className={th}>Дата</ResizableTh>
+            <ResizableTh colKey="rate" width={w.rate} onResizeStart={cols.startResize} className={th}>Ставка</ResizableTh>
+            {showShipper && (
+              <ResizableTh colKey="shipper" width={w.shipper!} onResizeStart={cols.startResize} className={th}>Заказчик</ResizableTh>
+            )}
+            <ResizableTh colKey="status" width={w.status} onResizeStart={cols.startResize} className={th}>Статус</ResizableTh>
           </tr>
         </thead>
         <tbody>
@@ -71,6 +99,7 @@ export function OrdersTable({
 export function TripsTable({
   trips,
   basePath,
+  tableId = "dispatcher-trips",
 }: {
   trips: Array<{
     id: string;
@@ -81,26 +110,58 @@ export function TripsTable({
     order: { orderNumber: string; ratePrice: unknown };
     carrierCompany?: { companyName: string } | null;
     assignedDriver?: { fullName: string } | null;
-    assignedVehicle?: { truckNumber: string } | null;
+    assignedVehicle?: {
+      truckNumber: string;
+      displayName?: string | null;
+      makeModel?: string | null;
+      assignedTrailer?: { truckNumber?: string; trailerNumber?: string | null; displayName?: string | null } | null;
+    } | null;
     plannedDepartureAt?: Date | string | null;
   }>;
   basePath: string;
+  tableId?: string;
 }) {
+  const cols = useResizableColumns(tableId, {
+    order: 10,
+    route: 16,
+    carrier: 14,
+    driver: 12,
+    vehicle: 10,
+    trailer: 10,
+    departure: 12,
+    status: 12,
+  });
+  const { fontSizePx } = useTableFontSize(tableId, 12);
+
   if (!trips.length) {
     return <p className="text-sm text-muted-foreground py-8 text-center">Рейсов не найдено</p>;
   }
 
+  const w = cols.widths;
+  const th = "pb-3 pr-4 font-medium text-muted-foreground";
+
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
+      <table
+        data-table-id={tableId}
+        className="w-full table-fixed min-w-[900px]"
+        style={{ fontSize: `${fontSizePx}px` }}
+      >
+        <colgroup>
+          {Object.entries(w).map(([k, pct]) => (
+            <col key={k} style={{ width: `${pct}%` }} />
+          ))}
+        </colgroup>
         <thead>
-          <tr className="border-b border-border text-left text-muted-foreground">
-            <th className="pb-3 pr-4 font-medium">Заявка</th>
-            <th className="pb-3 pr-4 font-medium">Маршрут</th>
-            <th className="pb-3 pr-4 font-medium">Перевозчик</th>
-            <th className="pb-3 pr-4 font-medium">Водитель / ТС</th>
-            <th className="pb-3 pr-4 font-medium">Выезд</th>
-            <th className="pb-3 font-medium">Статус</th>
+          <tr className="border-b border-border text-left">
+            <ResizableTh colKey="order" width={w.order} onResizeStart={cols.startResize} className={th}>Заявка</ResizableTh>
+            <ResizableTh colKey="route" width={w.route} onResizeStart={cols.startResize} className={th}>Маршрут</ResizableTh>
+            <ResizableTh colKey="carrier" width={w.carrier} onResizeStart={cols.startResize} className={th}>Перевозчик</ResizableTh>
+            <ResizableTh colKey="driver" width={w.driver} onResizeStart={cols.startResize} className={th}>Водитель</ResizableTh>
+            <ResizableTh colKey="vehicle" width={w.vehicle} onResizeStart={cols.startResize} className={th}>ТС</ResizableTh>
+            <ResizableTh colKey="trailer" width={w.trailer} onResizeStart={cols.startResize} className={th}>Прицеп</ResizableTh>
+            <ResizableTh colKey="departure" width={w.departure} onResizeStart={cols.startResize} className={th}>Выезд</ResizableTh>
+            <ResizableTh colKey="status" width={w.status} onResizeStart={cols.startResize} className={th}>Статус</ResizableTh>
           </tr>
         </thead>
         <tbody>
@@ -116,10 +177,9 @@ export function TripsTable({
                 {trip.startCity} → {trip.endCity}
               </td>
               <td className="py-3 pr-4">{trip.carrierCompany?.companyName || "—"}</td>
-              <td className="py-3 pr-4">
-                {trip.assignedDriver?.fullName || "—"}
-                {trip.assignedVehicle && ` / ${trip.assignedVehicle.truckNumber}`}
-              </td>
+              <td className="py-3 pr-4">{trip.assignedDriver?.fullName || "—"}</td>
+              <td className="py-3 pr-4">{formatVehiclePlate(trip.assignedVehicle)}</td>
+              <td className="py-3 pr-4">{formatTrailerPlate(trip.assignedVehicle)}</td>
               <td className="py-3 pr-4">{formatDateTime(trip.plannedDepartureAt)}</td>
               <td className="py-3">
                 <Badge status={trip.status} label={TRIP_STATUS_LABELS[trip.status] || trip.status} />

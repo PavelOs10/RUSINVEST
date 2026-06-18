@@ -12,6 +12,10 @@ import {
   EmptyState,
   LoadingSpinner,
 } from "@/components/ui";
+import { TableCard } from "@/components/ui/table-card";
+import { ResizableTh } from "@/components/ui/resizable-th";
+import { useResizableColumns } from "@/hooks/use-resizable-columns";
+import { useTableFontSize } from "@/hooks/use-table-font-size";
 import { ROLE_LABELS } from "@/lib/constants";
 import {
   ALL_MANAGEABLE_ROLES,
@@ -81,6 +85,11 @@ export function UserManagement({
     ...EMPTY_FORM,
     role: manageableRoles[0],
   });
+  const tableId = actorRole === "admin" ? "admin-users" : "dispatcher-users";
+  const cols = useResizableColumns(tableId, {
+    name: 16, email: 18, phone: 12, role: 12, company: 18, status: 10, actions: 10,
+  });
+  const { fontSizePx } = useTableFontSize(tableId, 12);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -295,7 +304,7 @@ export function UserManagement({
         </Card>
       )}
 
-      <Card noPadding>
+      <TableCard tableId={tableId} title="Пользователи" noPadding defaultFontSize={12}>
         {loading ? (
           <div className="flex justify-center py-16">
             <LoadingSpinner />
@@ -314,16 +323,25 @@ export function UserManagement({
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table
+              data-table-id={tableId}
+              className="w-full table-fixed min-w-[800px]"
+              style={{ fontSize: `${fontSizePx}px` }}
+            >
+              <colgroup>
+                {Object.entries(cols.widths).map(([k, pct]) => (
+                  <col key={k} style={{ width: `${pct}%` }} />
+                ))}
+              </colgroup>
               <thead>
                 <tr className="border-b border-border text-muted-foreground text-left">
-                  <th className="px-6 py-4 font-medium">ФИО</th>
-                  <th className="px-6 py-4 font-medium">Email</th>
-                  <th className="px-6 py-4 font-medium">Телефон</th>
-                  <th className="px-6 py-4 font-medium">Роль</th>
-                  <th className="px-6 py-4 font-medium">Компания</th>
-                  <th className="px-6 py-4 font-medium">Статус</th>
-                  <th className="px-6 py-4 font-medium text-right">Действия</th>
+                  <ResizableTh colKey="name" width={cols.widths.name} onResizeStart={cols.startResize} className="px-6 py-4 font-medium">ФИО</ResizableTh>
+                  <ResizableTh colKey="email" width={cols.widths.email} onResizeStart={cols.startResize} className="px-6 py-4 font-medium">Email</ResizableTh>
+                  <ResizableTh colKey="phone" width={cols.widths.phone} onResizeStart={cols.startResize} className="px-6 py-4 font-medium">Телефон</ResizableTh>
+                  <ResizableTh colKey="role" width={cols.widths.role} onResizeStart={cols.startResize} className="px-6 py-4 font-medium">Роль</ResizableTh>
+                  <ResizableTh colKey="company" width={cols.widths.company} onResizeStart={cols.startResize} className="px-6 py-4 font-medium">Компания</ResizableTh>
+                  <ResizableTh colKey="status" width={cols.widths.status} onResizeStart={cols.startResize} className="px-6 py-4 font-medium">Статус</ResizableTh>
+                  <ResizableTh colKey="actions" width={cols.widths.actions} onResizeStart={cols.startResize} className="px-6 py-4 font-medium text-right">Действия</ResizableTh>
                 </tr>
               </thead>
               <tbody>
@@ -356,7 +374,7 @@ export function UserManagement({
             </table>
           </div>
         )}
-      </Card>
+      </TableCard>
     </div>
   );
 }

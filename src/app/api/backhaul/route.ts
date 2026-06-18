@@ -7,6 +7,15 @@ export async function GET(request: NextRequest) {
   try {
     const session = await requireSession();
     const { searchParams } = new URL(request.url);
+    const city = searchParams.get("city")?.trim();
+    if (city) {
+      const portCity = "Новороссийск";
+      return apiSuccess({
+        suggestedPickup: city,
+        suggestedDropoff: city === portCity ? "Москва" : portCity,
+      });
+    }
+
     const status = searchParams.get("status");
 
     const where: Record<string, unknown> = {};

@@ -30,3 +30,7 @@ body {
 .theme-transition {
   transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
+
+table[data-table-id] tbody tr:nth-child(even):not(.no-zebra) {
+  background-color: color-mix(in srgb, var(--surface-hover) 55%, transparent);
+}

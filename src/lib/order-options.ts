@@ -22,6 +22,30 @@ export const NOVOROSSIYSK_PORTS = {
 
 export type PortCode = keyof typeof NOVOROSSIYSK_PORTS;
 
+export const PORT_SELECT_OPTIONS = [
+  { value: "", label: "Все порты" },
+  ...Object.entries(NOVOROSSIYSK_PORTS).map(([k, v]) => ({ value: k, label: v.label })),
+];
+
+export function getPortCity(code?: string | null) {
+  if (!code) return null;
+  return NOVOROSSIYSK_PORTS[code as PortCode]?.city || null;
+}
+
+/** Города начала и конца маршрута для расчёта пробега */
+export function getOrderRouteCities(order: {
+  portCode?: string | null;
+  pickupCity?: string;
+  dropoffCity?: string;
+  orderDirection?: string | null;
+}) {
+  const portCity = getPortCity(order.portCode);
+  if (order.orderDirection === "import_route") {
+    return { from: portCity || order.pickupCity || "", to: order.dropoffCity || "" };
+  }
+  return { from: order.pickupCity || "", to: portCity || order.dropoffCity || "" };
+}
+
 export const ORDER_DIRECTION_OPTIONS = [
   { value: "", label: "Все направления" },
   { value: "import_route", label: "Импорт" },
@@ -104,13 +128,32 @@ export const CUSTOMS_REGIME_OPTIONS = [
 ] as const;
 
 export const PACKAGING_OPTIONS = [
-  "Паллеты",
+  "Палетный груз",
   "Мешки",
+  "Коробки",
   "Навалом",
-  "Биг-бэги",
-  "На рейках",
-  "Другое",
 ] as const;
+
+export const CARGO_SEARCH_PACKAGING_OPTIONS = [
+  { value: "", label: "Любая" },
+  ...PACKAGING_OPTIONS.map((p) => ({ value: p, label: p })),
+];
+
+export const READY_DATE_PLUS_DAYS_OPTIONS = Array.from({ length: 31 }, (_, i) => ({
+  value: String(i),
+  label: i === 0 ? "0 дн." : `+${i} дн.`,
+}));
+
+export const DIRECTION_TAB_STYLES = {
+  import_route: {
+    active: "bg-emerald-600 text-white shadow-sm",
+    inactive: "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20",
+  },
+  export_backhaul: {
+    active: "bg-brand text-white shadow-sm",
+    inactive: "bg-brand/10 text-brand dark:text-brand-light hover:bg-brand/20",
+  },
+} as const;
 
 export const ADR_CLASS_OPTIONS = Array.from({ length: 9 }, (_, i) => ({
   value: String(i + 1),
@@ -224,16 +267,123 @@ export function getOrderDistanceKm(order: {
   distanceKm?: number | null;
   pickupCity?: string;
   dropoffCity?: string;
+  portCode?: string | null;
+  orderDirection?: string | null;
   trips?: Array<{ loadedMiles?: number | null }>;
 }) {
-  const tripMiles = order.trips?.[0]?.loadedMiles;
+  const tripMiles = order.trips?.find((t) => t.loadedMiles && t.loadedMiles > 0)?.loadedMiles;
   if (tripMiles && tripMiles > 0) return Math.round(tripMiles);
-  if (order.distanceKm && order.distanceKm > 0) return Math.round(order.distanceKm);
-  if (order.pickupCity && order.dropoffCity) {
-    const km = estimateCityDistance(order.pickupCity, order.dropoffCity);
-    return km > 0 ? km : null;
+  const { from, to } = getOrderRouteCities(order);
+  if (from && to) {
+    const km = estimateCityDistance(from, to);
+    if (km > 0) return km;
   }
+  if (order.distanceKm && order.distanceKm > 0) return Math.round(order.distanceKm);
   return null;
+}
+
+export function parsePaymentTermsDays(terms?: string | null) {
+  if (!terms) return 14;
+  const m = terms.match(/(\d+)/);
+  return m ? Number(m[1]) : 14;
+}
+
+export function calcPaymentDueDate(edoDate: Date | string | null | undefined, paymentTerms?: string | null) {
+  if (!edoDate) return null;
+  const d = new Date(edoDate);
+  if (Number.isNaN(d.getTime())) return null;
+  d.setDate(d.getDate() + parsePaymentTermsDays(paymentTerms));
+  return d;
+}
+
+export function formatVehiclePlate(
+  vehicle?: {
+    truckNumber?: string;
+    displayName?: string | null;
+    makeModel?: string | null;
+  } | null
+) {
+  if (!vehicle) return "Не назначен";
+  return vehicle.truckNumber || vehicle.displayName || vehicle.makeModel || "Не назначен";
+}
+
+export function formatTrailerPlate(
+  vehicle?: {
+    assignedTrailer?: { truckNumber?: string; trailerNumber?: string | null; displayName?: string | null } | null;
+  } | null
+) {
+  const trailer = vehicle?.assignedTrailer;
+  if (!trailer) return "Не назначен";
+  return trailer.trailerNumber || trailer.truckNumber || trailer.displayName || "Не назначен";
+}
+
+/** Статус исполнения заявки для таблиц заказчика/перевозчика */
+export function getOrderExecutorStatus(
+  order: { status: string },
+  trip?: {
+    status?: string;
+    carrierCompanyId?: string | null;
+    assignedDriver?: { fullName?: string } | null;
+    assignedVehicle?: unknown;
+  } | null
+) {
+  const tripStatus = trip?.status;
+  if (order.status === "completed" || order.status === "closed" || tripStatus === "completed") {
+    return "Завершена";
+  }
+  const inWorkStatuses = [
+    "in_progress", "accepted", "en_route", "at_pickup", "loaded", "at_dropoff", "unloaded", "returned", "issue",
+  ];
+  if (inWorkStatuses.includes(order.status) || (tripStatus && inWorkStatuses.includes(tripStatus))) {
+    return "В работе";
+  }
+  if (trip?.assignedDriver || trip?.assignedVehicle) {
+    return "Машина назначена";
+  }
+  if (trip?.carrierCompanyId) {
+    return "Машина назначена";
+  }
+  if (["published", "verified", "new", "assigned", "draft"].includes(order.status)) {
+    return "В поиске машины";
+  }
+  return "В поиске машины";
+}
+
+export function formatDriverVehicleLine(
+  driver?: { fullName?: string } | null,
+  vehicle?: {
+    displayName?: string | null;
+    truckNumber?: string;
+    makeModel?: string | null;
+    assignedTrailer?: { truckNumber?: string; trailerNumber?: string | null; displayName?: string | null } | null;
+  } | null
+) {
+  if (!driver?.fullName && !vehicle) return "—";
+  const truckPlate = vehicle?.truckNumber || "";
+  const trailerPlate =
+    vehicle?.assignedTrailer?.trailerNumber ||
+    vehicle?.assignedTrailer?.truckNumber ||
+    "";
+  const truckName = vehicle?.makeModel || vehicle?.displayName || "ТС";
+  const plates = trailerPlate ? `${truckPlate}/${trailerPlate}` : truckPlate;
+  return `${driver?.fullName || "—"} · ${truckName}${plates ? ` (${plates})` : ""}`;
+}
+
+export function formatExecutorSearchStatus(
+  order: { status: string },
+  trip?: { carrierCompanyId?: string | null; assignedDriver?: { fullName?: string } | null; assignedVehicle?: unknown } | null
+) {
+  if (trip?.assignedDriver?.fullName || trip?.assignedVehicle) {
+    return formatDriverVehicleLine(
+      trip.assignedDriver,
+      trip.assignedVehicle as Parameters<typeof formatDriverVehicleLine>[1]
+    );
+  }
+  if (trip?.carrierCompanyId) return "🔍 Поиск машины";
+  if (["published", "verified", "new", "assigned"].includes(order.status)) {
+    return "🔍 Поиск машины";
+  }
+  return "Нет исполнителя";
 }
 
 export const TRANSPORT_TYPE_LABEL = "Контейнеровоз";
@@ -255,6 +405,27 @@ export function formatRatePerKm(rate: number, km?: number | null) {
   return `${Math.round(rate / km).toLocaleString("ru-RU")} ₽/км`;
 }
 
+export function formatCargoWeightDisplay(order: {
+  cargoWeight?: number | null;
+  cargoWeightMin?: number | null;
+  containerTypeDetailed?: string | null;
+}) {
+  const tare = getContainerTareKg(order.containerTypeDetailed);
+  if (order.cargoWeightMin != null && order.cargoWeight != null) {
+    return {
+      cargo: `${order.cargoWeightMin.toLocaleString("ru-RU")}–${order.cargoWeight.toLocaleString("ru-RU")} кг`,
+      tare: `+ тара ${tare.toLocaleString("ru-RU")} кг`,
+    };
+  }
+  if (order.cargoWeight != null) {
+    return {
+      cargo: `${order.cargoWeight.toLocaleString("ru-RU")} кг`,
+      tare: `+ тара ${tare.toLocaleString("ru-RU")} кг`,
+    };
+  }
+  return { cargo: "—", tare: null };
+}
+
 export function adjustRateForVat(rate: number, orderVat: string | null | undefined, viewerVat: string | null | undefined) {
   const orderRate = VAT_RATES[orderVat || "no_vat"] ?? 0;
   const viewerRate = VAT_RATES[viewerVat || "no_vat"] ?? 0;
@@ -272,16 +443,19 @@ export function buildOrderWhereFromParams(
   const group = params.get("group");
   const pickupCity = params.get("pickupCity")?.trim();
   const dropoffCity = params.get("dropoffCity")?.trim();
+  const q = params.get("q")?.trim();
   const portCode = params.get("portCode")?.trim();
   const orderDirection = params.get("orderDirection")?.trim();
   const containerType = params.get("containerType")?.trim();
-  const dangerous = params.get("dangerous");
   const adrClass = params.get("adrClass")?.trim();
   const minWeight = params.get("minWeight");
   const maxWeight = params.get("maxWeight");
   const readyDateFrom = params.get("readyDateFrom")?.trim();
   const readyDateTo = params.get("readyDateTo")?.trim();
+  const readyDatePlusDays = params.get("readyDatePlusDays")?.trim();
   const dropoffPortCode = params.get("dropoffPortCode")?.trim();
+  const dropoffRadius = params.get("dropoffRadius")?.trim();
+  const packaging = params.get("packaging")?.trim();
 
   if (status) where.status = status;
   if (group && group in SHIPPER_STATUS_GROUPS && group !== "active" && group !== "in_progress") {
@@ -291,17 +465,64 @@ export function buildOrderWhereFromParams(
   const and: Record<string, unknown>[] = [];
   if (pickupCity) and.push({ pickupCity: { contains: pickupCity, mode: "insensitive" } });
   if (dropoffCity) and.push({ dropoffCity: { contains: dropoffCity, mode: "insensitive" } });
+  if (q) {
+    and.push({
+      OR: [
+        { orderNumber: { contains: q, mode: "insensitive" } },
+        { pickupCity: { contains: q, mode: "insensitive" } },
+        { dropoffCity: { contains: q, mode: "insensitive" } },
+        { pickupAddress: { contains: q, mode: "insensitive" } },
+        { dropoffAddress: { contains: q, mode: "insensitive" } },
+        { cargoName: { contains: q, mode: "insensitive" } },
+        { shippingLine: { contains: q, mode: "insensitive" } },
+        { portCode: { contains: q, mode: "insensitive" } },
+        { containerTypeDetailed: { contains: q, mode: "insensitive" } },
+        { packaging: { contains: q, mode: "insensitive" } },
+        { customsAddress: { contains: q, mode: "insensitive" } },
+        { dropoffContact: { contains: q, mode: "insensitive" } },
+        { pickupContact: { contains: q, mode: "insensitive" } },
+        { status: { contains: q, mode: "insensitive" } },
+      ],
+    });
+  }
   if (portCode) and.push({ portCode });
   if (dropoffPortCode) and.push({ portCode: dropoffPortCode, orderDirection: "export_backhaul" });
   if (orderDirection) and.push({ orderDirection });
   if (containerType) and.push({ containerTypeDetailed: containerType });
-  if (dangerous === "true") and.push({ isDangerousCargo: true });
-  if (dangerous === "false") and.push({ isDangerousCargo: false });
   if (adrClass) and.push({ adrClasses: { has: Number(adrClass) } });
-  if (minWeight) and.push({ cargoWeight: { gte: Number(minWeight) } });
+  if (minWeight) {
+    and.push({
+      OR: [
+        { cargoWeight: { gte: Number(minWeight) } },
+        { cargoWeightMin: { gte: Number(minWeight) } },
+      ],
+    });
+  }
   if (maxWeight) and.push({ cargoWeight: { lte: Number(maxWeight) } });
-  if (readyDateFrom) and.push({ readyDate: { gte: new Date(readyDateFrom) } });
-  if (readyDateTo) and.push({ readyDate: { lte: new Date(`${readyDateTo}T23:59:59`) } });
+  if (packaging) and.push({ packaging });
+  if (dropoffRadius && dropoffRadius !== "0") {
+    and.push({ dropoffRadiusKm: Number(dropoffRadius) });
+  }
+  const deliveryDate = params.get("deliveryDate")?.trim();
+  if (deliveryDate) {
+    and.push({ deliveryDate: { gte: new Date(deliveryDate), lte: new Date(`${deliveryDate}T23:59:59`) } });
+  }
+  if (readyDateFrom) {
+    const from = new Date(readyDateFrom);
+    const plusDays = readyDatePlusDays ? Number(readyDatePlusDays) : 0;
+    if (plusDays > 0) {
+      const to = new Date(from);
+      to.setDate(to.getDate() + plusDays);
+      to.setHours(23, 59, 59, 999);
+      and.push({ readyDate: { gte: from, lte: to } });
+    } else if (readyDateTo) {
+      and.push({ readyDate: { gte: from, lte: new Date(`${readyDateTo}T23:59:59`) } });
+    } else {
+      and.push({ readyDate: { gte: from } });
+    }
+  } else if (readyDateTo) {
+    and.push({ readyDate: { lte: new Date(`${readyDateTo}T23:59:59`) } });
+  }
   if (and.length) where.AND = and;
 
   return where;
@@ -310,3 +531,20 @@ export function buildOrderWhereFromParams(
 export function orderHasAssignedCarrier(trips?: Array<{ carrierCompanyId?: string | null }> | null) {
   return !!trips?.some((t) => t.carrierCompanyId);
 }
+
+export function isCarrierOwnOrder(order: { orderSource?: string | null }) {
+  return order.orderSource === "carrier_own";
+}
+
+export const CARRIER_TRIP_JOURNALS = {
+  platform: {
+    label: "Заявки RUSINVEST",
+    description: "Заявки, принятые с платформы RUSINVEST",
+  },
+  own: {
+    label: "Другие заявки",
+    description: "Собственный журнал перевозчика — заявки вне платформы",
+  },
+} as const;
+
+export type CarrierTripJournalId = keyof typeof CARRIER_TRIP_JOURNALS;
