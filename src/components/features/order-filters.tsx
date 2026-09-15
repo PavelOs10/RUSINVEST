@@ -74,17 +74,21 @@ export function OrderFilters({
         className="min-w-[130px]"
       />
       <Input
-        label="Вес от, кг"
+        label="Вес от, т"
         type="number"
-        value={values.minWeight || ""}
-        onChange={(e) => onChange("minWeight", e.target.value)}
+        step="0.1"
+        min="0"
+        value={values.minWeight ? String(Number(values.minWeight) / 1000) : ""}
+        onChange={(e) => onChange("minWeight", e.target.value ? String(Number(e.target.value) * 1000) : "")}
         className="min-w-[100px]"
       />
       <Input
-        label="Вес до, кг"
+        label="Вес до, т"
         type="number"
-        value={values.maxWeight || ""}
-        onChange={(e) => onChange("maxWeight", e.target.value)}
+        step="0.1"
+        min="0"
+        value={values.maxWeight ? String(Number(values.maxWeight) / 1000) : ""}
+        onChange={(e) => onChange("maxWeight", e.target.value ? String(Number(e.target.value) * 1000) : "")}
         className="min-w-[100px]"
       />
       <Button

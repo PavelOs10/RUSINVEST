@@ -44,3 +44,13 @@ yarn-error.log*
 next-env.d.ts
 
 /src/generated/prisma
+
+# nested marketing site (when present in monorepo checkout)
+/rusinvest-marketing/node_modules/
+/rusinvest-marketing/.next/
+/rusinvest-marketing/.env*
+!/rusinvest-marketing/.env.example
+/rusinvest-marketing/.github/
+
+# GitHub Actions require workflow-scoped token to push; keep local-only for now
+.github/

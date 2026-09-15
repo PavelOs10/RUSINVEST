@@ -5,6 +5,12 @@ import { Card, Badge } from "@/components/ui";
 import { TripDetailActions } from "@/components/features/trip-actions";
 import { TripTimeline } from "@/components/features/tables";
 import { DocumentUpload, DocumentListItem } from "@/components/features/document-upload";
+import { PaymentHistoryPanel } from "@/components/features/payment-history-panel";
+import { OrderMapCard } from "@/components/features/order-map-card";
+import { lastKnownPosition, lastGeoPoint } from "@/lib/trip-geo";
+import { TripProblemPanel } from "@/components/features/trip-problem-panel";
+import { RouteChangePanel } from "@/components/features/route-change-panel";
+import { ManualPositionForm } from "@/components/features/manual-position-form";
 import {
   TRIP_STATUS_LABELS,
   BACKHAUL_STATUS_LABELS,
@@ -17,20 +23,22 @@ export default async function TripDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireSession();
+  const session = await requireSession();
   const { id } = await params;
 
   const trip = await prisma.trip.findUnique({
     where: { id },
     include: {
-      order: { include: { shipperCompany: true } },
+      order: { include: { shipperCompany: true, routePoints: { orderBy: { sortOrder: "asc" } } } },
       carrierCompany: true,
       assignedDriver: true,
       assignedVehicle: true,
       dispatcher: { select: { fullName: true } },
       events: { orderBy: { eventTime: "asc" }, include: { createdBy: { select: { fullName: true } } } },
       documents: { include: { uploadedBy: { select: { fullName: true } } } },
-      financeRecord: true,
+      financeRecord: {
+        include: { payments: { orderBy: { paidAt: "desc" }, include: { createdBy: { select: { fullName: true } } } } },
+      },
       backhaulBase: { include: { candidateOrder: true }, orderBy: { score: "desc" } },
     },
   });
@@ -48,6 +56,8 @@ export default async function TripDetailPage({
     ? await prisma.driver.findMany({ where: { companyId: trip.carrierCompanyId } })
     : [];
 
+  const position = lastKnownPosition(trip.events);
+
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4">
@@ -60,11 +70,34 @@ export default async function TripDetailPage({
 
       {trip.issueFlag && (
         <div className="rounded-xl bg-red-500/10 border border-red-500/30 px-4 py-3 text-sm text-red-300">
-          ⚠ {trip.issueComment || "Рейс помечен как проблемный"}
+          ⚠ {trip.issueComment || "По рейсу есть открытая операционная проблема"}{" "}
+          <a href={`/dispatcher/problems?tripId=${trip.id}`} className="underline">
+            открыть
+          </a>
         </div>
       )}
 
-      <TripDetailActions trip={toTripActionProps(trip)} vehicles={fleet} drivers={drivers} />
+      <TripDetailActions
+        trip={toTripActionProps(trip)}
+        vehicles={fleet}
+        drivers={drivers}
+        role="dispatcher"
+        canOverride={Boolean(session.canOverrideTripResources)}
+      />
+
+      <OrderMapCard order={trip.order} extraPoints={position ? [position.point] : lastGeoPoint(trip.events)} />
+      {position && <p className="text-xs text-muted-foreground -mt-4">{position.label}</p>}
+
+      <ManualPositionForm tripId={trip.id} />
+      <TripProblemPanel tripId={trip.id} />
+      {trip.order.orderSource !== "carrier_own" && (
+        <RouteChangePanel
+          tripId={trip.id}
+          canPropose
+          canReview
+          currentPoints={trip.order.routePoints || []}
+        />
+      )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Детали">
@@ -85,11 +118,21 @@ export default async function TripDetailPage({
         </Card>
       </div>
 
+      {trip.financeRecord && (
+        <PaymentHistoryPanel
+          tripId={trip.id}
+          rateAmount={Number(trip.revenue || trip.order.ratePrice)}
+          paymentStatus={trip.financeRecord.paymentStatus}
+          payments={serializeForClient(trip.financeRecord.payments || [])}
+          canManage={session!.role === "admin" || session!.role === "dispatcher"}
+        />
+      )}
+
       <Card title="Документы">
         <DocumentUpload entityType="trip" entityId={trip.id} tripId={trip.id} />
         <div className="mt-4 space-y-2">
           {trip.documents.map((d) => (
-            <DocumentListItem key={d.id} doc={serializeForClient(d)} canReview />
+            <DocumentListItem key={d.id} doc={serializeForClient(d)} canReview canDelete />
           ))}
         </div>
       </Card>

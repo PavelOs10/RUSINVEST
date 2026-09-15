@@ -1,13 +1,13 @@
 import { NextRequest } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { apiSuccess, handleApiError } from "@/lib/api-helpers";
-import { estimateMarketRate } from "@/lib/market-rate";
+import { estimateMarketRateAsync } from "@/lib/market-rate";
 
 export async function GET(request: NextRequest) {
   try {
     await requireSession();
     const { searchParams } = new URL(request.url);
-    const result = estimateMarketRate({
+    const result = await estimateMarketRateAsync({
       pickupCity: searchParams.get("pickupCity") || undefined,
       dropoffCity: searchParams.get("dropoffCity") || undefined,
       portCode: searchParams.get("portCode"),

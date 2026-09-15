@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button, Card, Input } from "@/components/ui";
+import { formatDateTime } from "@/lib/utils";
 
 type Instruction = {
   id: string;
@@ -54,7 +55,7 @@ export function EmptyEquipmentSection() {
             <div>
               <p className="font-medium">{current.fileName}</p>
               <p className="text-xs text-muted-foreground">
-                Линия: {current.shippingLine} · обновлено {new Date(current.uploadedAt).toLocaleString("ru-RU")}
+                Линия: {current.shippingLine} · обновлено {formatDateTime(current.uploadedAt)}
               </p>
             </div>
             <a href={`/api/empty-equipment/${current.id}`} className="text-brand shrink-0" target="_blank" rel="noreferrer">

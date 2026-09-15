@@ -109,10 +109,14 @@ export async function PATCH(request: NextRequest) {
       return apiSuccess({ rejected: true });
     }
 
-    if (action === "generate" && session.role === "dispatcher") {
+    if (action === "generate") {
+      if (session.role !== "dispatcher" && session.role !== "carrier_owner") {
+        throw new Error("Доступ запрещён");
+      }
+      if (!body.tripId) throw new Error("Не указан рейс");
       const { generateBackhaulSuggestions } = await import("@/lib/services");
       const suggestions = await generateBackhaulSuggestions(body.tripId);
-      return apiSuccess(suggestions);
+      return apiSuccess({ suggestions, count: Array.isArray(suggestions) ? suggestions.length : 0 });
     }
 
     throw new Error("Неизвестное действие");

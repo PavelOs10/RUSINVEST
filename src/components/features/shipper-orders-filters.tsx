@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Input, Select, Button } from "@/components/ui";
 import { DateInput } from "@/components/ui/date-input";
 import { CityAutocomplete } from "@/components/ui/city-autocomplete";
-import { CONTAINER_TYPES_DETAILED } from "@/lib/order-options";
+import { CONTAINER_TYPES_DETAILED, ORDER_DIRECTION_OPTIONS } from "@/lib/order-options";
 import { Search, RotateCcw } from "lucide-react";
 
 export function ShipperOrdersFilters({
@@ -54,6 +54,13 @@ export function ShipperOrdersFilters({
           onChange={(e) => update("containerType", e.target.value)}
           className="min-w-[140px]"
         />
+        <Select
+          label="Направление"
+          options={ORDER_DIRECTION_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+          value={values.orderDirection || ""}
+          onChange={(e) => update("orderDirection", e.target.value)}
+          className="min-w-[170px]"
+        />
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <DateInput
@@ -63,17 +70,21 @@ export function ShipperOrdersFilters({
           className="min-w-[150px]"
         />
         <Input
-          label="Вес от, кг"
+          label="Вес от, т"
           type="number"
-          value={values.minWeight || ""}
-          onChange={(e) => update("minWeight", e.target.value)}
+          step="0.1"
+          min="0"
+          value={values.minWeight ? String(Number(values.minWeight) / 1000) : ""}
+          onChange={(e) => update("minWeight", e.target.value ? String(Number(e.target.value) * 1000) : "")}
           className="min-w-[110px]"
         />
         <Input
-          label="Вес до, кг"
+          label="Вес до, т"
           type="number"
-          value={values.maxWeight || ""}
-          onChange={(e) => update("maxWeight", e.target.value)}
+          step="0.1"
+          min="0"
+          value={values.maxWeight ? String(Number(values.maxWeight) / 1000) : ""}
+          onChange={(e) => update("maxWeight", e.target.value ? String(Number(e.target.value) * 1000) : "")}
           className="min-w-[110px]"
         />
         <Button type="button" onClick={() => onApply(values)} className="gap-1.5">

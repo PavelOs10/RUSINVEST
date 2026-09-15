@@ -1,21 +1,8 @@
-import prisma from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import { Suspense } from "react";
-import { PlatformTripsPage } from "@/components/features/platform-trips-page";
 
+/** Поиск чужих заявок для кабинета заказчика закрыт: это не его контур. */
 export default async function ShipperPlatformPage() {
-  const session = await requireSession(["shipper"]);
-  if (!session) redirect("/login");
-
-  const company = await prisma.company.findUnique({
-    where: { id: session.companyId },
-    select: { vatMode: true },
-  });
-
-  return (
-    <Suspense fallback={<p className="text-muted-foreground">Загрузка...</p>}>
-      <PlatformTripsPage viewerVatMode={company?.vatMode} />
-    </Suspense>
-  );
+  await requireSession(["shipper"]);
+  redirect("/shipper");
 }

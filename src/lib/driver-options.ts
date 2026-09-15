@@ -2,6 +2,8 @@ export const IDENTITY_DOCUMENT_TYPES = [
   { value: "passport_rf", label: "Паспорт РФ" },
   { value: "passport_foreign", label: "Загранпаспорт" },
   { value: "driver_license", label: "Водительское удостоверение" },
+  { value: "medical_cert", label: "Медицинская справка / допуск" },
+  { value: "skzi_card", label: "Карта СКЗИ / тахограф" },
   { value: "residence_permit", label: "Вид на жительство" },
   { value: "military_id", label: "Военный билет" },
   { value: "other", label: "Другой документ" },
@@ -55,6 +57,12 @@ export type LicenseFormInput = {
   expiryDate: string;
 };
 
+export const LICENSE_CATEGORY_OPTIONS = [
+  "A", "A1", "B", "B1", "C", "C1", "D", "D1", "BE", "C1E", "CE", "D1E", "DE", "M", "Tm", "Tb",
+] as const;
+
+export type LicenseCategory = (typeof LICENSE_CATEGORY_OPTIONS)[number];
+
 export const DRIVER_STATUS_OPTIONS = [
   { value: "active", label: "🟢 Свободен", description: "Может взять заказ" },
   { value: "on_trip", label: "🔵 В рейсе", description: "Не беспокоить" },
@@ -69,8 +77,8 @@ export function getDriverStatusLabel(status?: string | null) {
 }
 
 export function formatDriverRating(rating?: number | null) {
-  const value = rating ?? 4.5;
-  return `${value.toFixed(1)}/5`;
+  if (rating == null) return "Новый";
+  return `${rating.toFixed(1)}/5`;
 }
 
 export function maskDocumentNumber(series?: string | null, number?: string | null) {
@@ -184,13 +192,26 @@ export function licenseFromDocuments(
   };
 }
 
-function formatDateRu(value?: string | Date | null) {
+/** Дата в формате ДД.ММ.ГГГГ, не зависит от локали/таймзоны окружения. */
+function formatDateRu(value?: string | Date | null): string {
   if (!value) return "";
+  if (typeof value === "string") {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+    if (m) return `${m[3]}.${m[2]}.${m[1]}`;
+  }
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("ru-RU");
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  return `${dd}.${mm}.${d.getFullYear()}`;
 }
 
+const dash = (value?: string | null) => (value?.trim() ? value.trim() : "—");
+
+/**
+ * Копируемый текст с данными водителя: ФИО → Паспорт → Права → ТС/Прицеп → Контакты.
+ * Пустые поля выводятся как "—", пустые блоки полностью пропускаются.
+ */
 export function formatDriverClipboardText(params: {
   lastName: string;
   firstName: string;
@@ -202,55 +223,56 @@ export function formatDriverClipboardText(params: {
   phones: DriverPhoneInput[];
   identityDocuments: DriverIdentityDocInput[];
   license?: LicenseFormInput;
+  licenseCategories?: string[];
+  experienceYears?: number | string | null;
   truck?: { makeModel?: string | null; displayName?: string | null; truckNumber?: string } | null;
   trailer?: { truckNumber?: string; trailerNumber?: string | null } | null;
 }) {
-  const fio = buildDriverFullName(params);
-  const lines: string[] = ["Данные на водителя:", fio];
-
+  const fio = buildDriverFullName(params) || "—";
+  const lines: string[] = [`ФИО: ${fio}`];
+  if (params.birthDate) lines.push(`Дата рождения: ${formatDateRu(params.birthDate)}`);
+  if (params.citizenship?.trim()) lines.push(`Гражданство: ${params.citizenship.trim()}`);
   if (params.inn?.trim()) lines.push(`ИНН: ${params.inn.trim()}`);
   if (params.snils?.trim()) lines.push(`СНИЛС: ${params.snils.trim()}`);
-  if (params.citizenship?.trim()) lines.push(`Гражданство: ${params.citizenship.trim()}`);
+
+  const passport =
+    params.identityDocuments.find((d) => d.isPrimary && d.documentType !== "driver_license" && d.number?.trim()) ||
+    params.identityDocuments.find((d) => d.documentType !== "driver_license" && d.number?.trim());
+  if (passport) {
+    lines.push("", `Паспорт (${getIdentityDocumentLabel(passport.documentType)}):`);
+    const seriesNumber = [passport.series?.trim(), passport.number?.trim()].filter(Boolean).join(" ");
+    lines.push(`Серия и номер: ${dash(seriesNumber)}`);
+    lines.push(`Дата выдачи: ${passport.issueDate ? formatDateRu(passport.issueDate) : "—"}`);
+    lines.push(`Кем выдан: ${dash(passport.issuedBy)}`);
+    if (passport.divisionCode?.trim()) lines.push(`Код подразделения: ${passport.divisionCode.trim()}`);
+    lines.push(`Прописка: ${dash(passport.registrationAddress)}`);
+  }
 
   if (params.license?.number?.trim()) {
-    lines.push(
-      `ВУ (${params.license.country}): ${[params.license.series, params.license.number].filter(Boolean).join(" ")}, выдан ${formatDateRu(params.license.issueDate)}, до ${formatDateRu(params.license.expiryDate)}`
-    );
+    lines.push("", "Водительское удостоверение:");
+    const seriesNumber = [params.license.series?.trim(), params.license.number?.trim()].filter(Boolean).join(" ");
+    lines.push(`Серия и номер: ${dash(seriesNumber)}`);
+    lines.push(`Дата выдачи: ${params.license.issueDate ? formatDateRu(params.license.issueDate) : "—"}`);
+    lines.push(`Действует до: ${params.license.expiryDate ? formatDateRu(params.license.expiryDate) : "—"}`);
+    if (params.licenseCategories?.length) lines.push(`Категории: ${params.licenseCategories.join(", ")}`);
+    if (params.experienceYears) lines.push(`Стаж вождения: ${params.experienceYears} лет`);
   }
 
-  for (const doc of params.identityDocuments.filter((d) => d.documentType !== "driver_license" && d.number?.trim())) {
-    const label = getIdentityDocumentLabel(doc.documentType);
-    const series = doc.series?.trim() || "";
-    const number = doc.number?.trim() || "";
-    const issued = formatDateRu(doc.issueDate);
-    const by = doc.issuedBy?.trim() || "";
-    const reg = doc.registrationAddress?.trim() || "";
-    lines.push(
-      `Документ (${label}): серия ${series}, номер ${number}${issued ? `, выдан ${issued}` : ""}${by ? `, ${by}` : ""}${reg ? `, прописка: ${reg}` : ""}`
-    );
+  const truckName = params.truck?.makeModel || params.truck?.displayName || "";
+  const truckPlate = params.truck?.truckNumber?.trim() || "";
+  const trailerPlate = params.trailer?.trailerNumber?.trim() || params.trailer?.truckNumber?.trim() || "";
+  if (truckPlate || trailerPlate) {
+    lines.push("", "ТС / Прицеп:");
+    if (truckPlate) lines.push(`Тягач: ${[truckName, truckPlate].filter(Boolean).join(", ")}`);
+    if (trailerPlate) lines.push(`Прицеп: ${trailerPlate}`);
   }
-
-  const doc = params.identityDocuments.find((d) => d.isPrimary && d.documentType !== "driver_license") || params.identityDocuments.find((d) => d.documentType !== "driver_license");
 
   const phoneLines = params.phones
     .filter((p) => p.phone.trim())
     .map((p) => `${p.phone.trim()}${p.label ? ` (${p.label})` : ""}`);
   if (phoneLines.length) {
-    lines.push(`Номера телефонов: ${phoneLines.join("; ")}.`);
-  }
-
-  if (params.birthDate) {
-    lines.push(`Дата рождения: ${formatDateRu(params.birthDate)}`);
-  }
-  const reg = doc?.registrationAddress?.trim();
-  if (reg) lines.push(`Прописка: ${reg}`);
-
-  const truckName = params.truck?.makeModel || params.truck?.displayName || "ТС";
-  const truckPlate = params.truck?.truckNumber || "";
-  const trailerPlate = params.trailer?.trailerNumber || params.trailer?.truckNumber || "";
-  const plates = trailerPlate ? `${truckPlate}/${trailerPlate}` : truckPlate;
-  if (truckPlate) {
-    lines.push(`Данные по транспортному средству: ${truckName}, номер а/м:${plates}`);
+    lines.push("", "Контакты:");
+    lines.push(phoneLines.join("; "));
   }
 
   return lines.join("\n");

@@ -23,7 +23,7 @@ WHERE d."assigned_vehicle_id" IS NOT NULL
     SELECT DISTINCT ON ("assigned_vehicle_id") id
     FROM "drivers"
     WHERE "assigned_vehicle_id" IS NOT NULL
-    ORDER BY "assigned_vehicle_id", "updated_at" DESC NULLS LAST
+    ORDER BY "assigned_vehicle_id", id
   );
 
 -- Unique assigned vehicle per driver

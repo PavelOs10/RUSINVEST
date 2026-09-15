@@ -25,10 +25,11 @@ import {
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { AcceptOrderButton } from "@/components/features/accept-order-button";
 import { estimateCarrierProfit } from "@/lib/market-rate";
+import { marginDisplay } from "@/lib/margin-display";
 import { useResizableColumns } from "@/hooks/use-resizable-columns";
 import { useTableFontSize } from "@/hooks/use-table-font-size";
 import { ResizableTh } from "@/components/ui/resizable-th";
-import { ArrowDown, ArrowUp, ArrowUpDown, Eye, Pencil } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Eye, Pencil, Copy } from "lucide-react";
 
 const PAGE_SIZE = 20;
 
@@ -60,6 +61,8 @@ export type OrderRow = {
   adrClasses?: number[];
   shipperCompany?: { companyName: string };
   trips?: Array<{
+    status?: string;
+    etaAt?: string | Date | null;
     loadedMiles?: number | null;
     carrierCompanyId?: string | null;
     assignedDriver?: { fullName: string } | null;
@@ -180,6 +183,7 @@ export function ExtendedOrdersTable({
   showCarrierActions = false,
   viewerVatMode,
   variant = "marketplace",
+  onRepeat,
 }: {
   orders: OrderRow[];
   basePath: string;
@@ -187,6 +191,7 @@ export function ExtendedOrdersTable({
   showCarrierActions?: boolean;
   viewerVatMode?: string | null;
   variant?: "marketplace" | "shipper";
+  onRepeat?: (orderId: string) => void;
 }) {
   const router = useRouter();
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
@@ -209,18 +214,23 @@ export function ExtendedOrdersTable({
   });
 
   const marketCols = useResizableColumns("marketplace-orders", {
-    orderNumber: 8,
-    transport: 6,
-    route: 16,
+    orderNumber: 7,
+    transport: 5,
+    route: 13,
     container: 5,
     weight: 5,
+    tare: 5,
     customs: 4,
-    readyDate: 7,
-    deliveryDate: 7,
-    rate: 9,
-    shippingLine: 9,
-    status: 9,
-  });
+    readyDate: 6,
+    deliveryDate: 6,
+    rate: 7,
+    ratePerKm: 5,
+    vat: 5,
+    profit: 7,
+    margin: 8,
+    shippingLine: 7,
+    status: 7,
+  }, { storageVersion: 2 });
 
   const shipperFont = useTableFontSize("shipper-orders", 10);
   const marketFont = useTableFontSize("marketplace-orders", 10);
@@ -332,9 +342,20 @@ export function ExtendedOrdersTable({
                   <td className={td}>
                     <TooltipCell title={trailerCell}>{trailerCell}</TooltipCell>
                   </td>
-                  <td className={td}>{order.deliveryDate ? formatDate(order.deliveryDate) : "—"}</td>
+                  <td className={td}>{order.deliveryDate ? formatDate(order.deliveryDate) : trip?.etaAt ? formatDate(trip.etaAt) : "—"}</td>
                   <td className={td} title={ORDER_STATUS_DESCRIPTIONS[order.status]}>
-                    <Badge status={order.status} label={executorStatus} />
+                    <Badge
+                      status={
+                        trip?.status &&
+                        ![
+                          "assigned",
+                          "completed",
+                        ].includes(trip.status)
+                          ? trip.status
+                          : order.status
+                      }
+                      label={executorStatus}
+                    />
                   </td>
                   <td className={td} onClick={(e) => e.stopPropagation()}>
                     <div className="flex items-center gap-0.5">
@@ -350,10 +371,28 @@ export function ExtendedOrdersTable({
                         type="button"
                         title="Редактировать"
                         className="p-1 rounded hover:bg-brand/10 text-muted-foreground hover:text-brand"
-                        onClick={() => router.push(`${basePath}/orders/${order.id}`)}
+                        onClick={() => {
+                          const editable =
+                            variant === "shipper" &&
+                            !trip &&
+                            !["assigned", "in_progress", "completed", "docs_pending", "closed"].includes(order.status);
+                          router.push(
+                            editable ? `${basePath}/orders/new?editId=${order.id}` : `${basePath}/orders/${order.id}`
+                          );
+                        }}
                       >
                         <Pencil size={14} />
                       </button>
+                      {onRepeat && (
+                        <button
+                          type="button"
+                          title="Повторить"
+                          className="p-1 rounded hover:bg-brand/10 text-muted-foreground hover:text-brand"
+                          onClick={() => onRepeat(order.id)}
+                        >
+                          <Copy size={14} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -391,6 +430,7 @@ export function ExtendedOrdersTable({
             <ResizableTh colKey="weight" width={mw.weight} onResizeStart={marketCols.startResize} className={th}>
               <SortHeader label="Вес" sortKey="cargoWeight" activeKey={sortKey} dir={sortDir} onSort={toggleSort} className="!p-0" />
             </ResizableTh>
+            <ResizableTh colKey="tare" width={mw.tare} onResizeStart={marketCols.startResize} className={th}>Тара</ResizableTh>
             <ResizableTh colKey="customs" width={mw.customs} onResizeStart={marketCols.startResize} className={th}>Там.</ResizableTh>
             <ResizableTh colKey="readyDate" width={mw.readyDate} onResizeStart={marketCols.startResize} className={th}>
               <SortHeader label="Погрузка" sortKey="readyDate" activeKey={sortKey} dir={sortDir} onSort={toggleSort} className="!p-0" />
@@ -399,8 +439,18 @@ export function ExtendedOrdersTable({
               <SortHeader label="Выгрузка" sortKey="deliveryDate" activeKey={sortKey} dir={sortDir} onSort={toggleSort} className="!p-0" />
             </ResizableTh>
             <ResizableTh colKey="rate" width={mw.rate} onResizeStart={marketCols.startResize} className={th}>
-              <SortHeader label="Ставка / ₽·км" sortKey="rate" activeKey={sortKey} dir={sortDir} onSort={toggleSort} className="!p-0" />
+              <SortHeader label="Ставка" sortKey="rate" activeKey={sortKey} dir={sortDir} onSort={toggleSort} className="!p-0" />
             </ResizableTh>
+            <ResizableTh colKey="ratePerKm" width={mw.ratePerKm} onResizeStart={marketCols.startResize} className={th}>
+              <SortHeader label="₽/км" sortKey="ratePerKm" activeKey={sortKey} dir={sortDir} onSort={toggleSort} className="!p-0" />
+            </ResizableTh>
+            <ResizableTh colKey="vat" width={mw.vat} onResizeStart={marketCols.startResize} className={th}>НДС</ResizableTh>
+            {showCarrierActions && (
+              <>
+                <ResizableTh colKey="profit" width={mw.profit} onResizeStart={marketCols.startResize} className={th}>Прибыль</ResizableTh>
+                <ResizableTh colKey="margin" width={mw.margin} onResizeStart={marketCols.startResize} className={th}>Маржа</ResizableTh>
+              </>
+            )}
             <ResizableTh colKey="shippingLine" width={mw.shippingLine} onResizeStart={marketCols.startResize} className={th}>
               <SortHeader label="Линия" sortKey="shippingLine" activeKey={sortKey} dir={sortDir} onSort={toggleSort} className="!p-0" />
             </ResizableTh>
@@ -448,8 +498,8 @@ export function ExtendedOrdersTable({
                 </td>
                 <td className={td}>
                   <div className="font-medium">{weight.cargo}</div>
-                  {weight.tare && <div className="text-muted-foreground">{weight.tare}</div>}
                 </td>
+                <td className={`${td} text-muted-foreground`}>{weight.tare || "—"}</td>
                 <td className={td}>{getCustomsLabel(order.customsRegime)}</td>
                 <td className={td}>
                   <PickupDateCell from={order.readyDate} to={order.pickupTimeWindowTo} />
@@ -457,30 +507,40 @@ export function ExtendedOrdersTable({
                 <td className={td}>{order.deliveryDate ? formatDate(order.deliveryDate) : "—"}</td>
                 <td className={td}>
                   <div className="font-medium">{formatCurrency(displayRate)}</div>
-                  <div className="text-muted-foreground">{formatRatePerKm(displayRate, km)}</div>
-                  <div className="text-[0.85em] text-muted-foreground">{getVatLabel(order.vatMode)}</div>
-                  {adrLabel && <div className="text-muted-foreground truncate">{adrLabel}</div>}
                 </td>
+                <td className={`${td} text-muted-foreground`}>{formatRatePerKm(displayRate, km)}</td>
+                <td className={`${td} text-muted-foreground`}>{getVatLabel(order.vatMode)}</td>
+                {showCarrierActions && (
+                  <>
+                    <td className={`${td} text-right font-medium tabular-nums`}>
+                      {profit ? `~${profit.toLocaleString("ru-RU")} ₽` : "—"}
+                    </td>
+                    <td className={td}>
+                      {(() => {
+                        const m = marginDisplay({ revenue: displayRate, profit, costsEntered: true });
+                        return (
+                          <div className={m.className}>
+                            <div className="font-semibold tabular-nums">{m.percent != null ? `${m.percent}%` : "—"}</div>
+                            <div className="text-[0.85em]">{m.text}</div>
+                          </div>
+                        );
+                      })()}
+                    </td>
+                  </>
+                )}
                 <td className={td}>
                   <TooltipCell title={order.shippingLine || ""}>{order.shippingLine || "—"}</TooltipCell>
                 </td>
                 {!hideStatus && (
                   <td className={td} title={statusHint} onClick={(e) => e.stopPropagation()}>
                     {showCarrierActions ? (
-                      <div className="space-y-1">
-                        {profit > 0 && (
-                          <p className="text-[0.85em] text-emerald-600 dark:text-emerald-400 font-medium whitespace-nowrap">
-                            ~{profit.toLocaleString("ru-RU")} ₽ прибыль
-                          </p>
-                        )}
-                        <AcceptOrderButton
-                          orderId={order.id}
-                          orderNumber={order.orderNumber}
-                          ratePrice={Number(order.ratePrice)}
-                          compact
-                          label="Взять"
-                        />
-                      </div>
+                      <AcceptOrderButton
+                        orderId={order.id}
+                        orderNumber={order.orderNumber}
+                        ratePrice={Number(order.ratePrice)}
+                        compact
+                        label="Взять заявку"
+                      />
                     ) : (
                       <Badge
                         status={order.status}

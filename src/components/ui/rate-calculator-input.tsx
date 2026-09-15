@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Calculator } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatRatePerKm } from "@/lib/order-options";
 
@@ -9,10 +10,12 @@ type CalcKey =
   | "+" | "-" | "*" | "/" | "=" | "C" | "CE" | "←" | "+/-" | "%" | "1/x" | "OK";
 
 const ROWS: CalcKey[][] = [
-  ["7", "8", "9", "+", "-", "*"],
-  ["4", "5", "6", "+/-", "%", "1/x"],
-  ["1", "2", "3", "=", "C", "CE"],
-  ["0", "00", ".", "OK", "←", "CE"],
+  ["C", "CE", "←", "/"],
+  ["7", "8", "9", "*"],
+  ["4", "5", "6", "-"],
+  ["1", "2", "3", "+"],
+  ["+/-", "0", ".", "="],
+  ["%", "00", "1/x", "OK"],
 ];
 
 export function RateCalculatorInput({
@@ -49,11 +52,16 @@ export function RateCalculatorInput({
 
   function applyOp(op: string, a: number, b: number) {
     switch (op) {
-      case "+": return a + b;
-      case "-": return a - b;
-      case "*": return a * b;
-      case "/": return b === 0 ? 0 : a / b;
-      default: return b;
+      case "+":
+        return a + b;
+      case "-":
+        return a - b;
+      case "*":
+        return a * b;
+      case "/":
+        return b === 0 ? 0 : a / b;
+      default:
+        return b;
     }
   }
 
@@ -155,38 +163,84 @@ export function RateCalculatorInput({
     setOpen(true);
   }
 
+  function onInputChange(raw: string) {
+    // Разрешаем только цифры — чистый ручной ввод суммы
+    const digits = raw.replace(/\D/g, "");
+    onChange(digits);
+  }
+
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       {label && <label className="text-sm font-medium text-foreground/80">{label}</label>}
-      <button
-        type="button"
-        onClick={openCalc}
-        className="w-full rounded-xl border border-border bg-surface px-4 py-3 min-h-[52px] text-left hover:bg-surface-hover transition-colors"
-      >
-        <div className="text-2xl font-semibold tabular-nums">{value ? Number(value).toLocaleString("ru-RU") : "0"}</div>
-        <div className="mt-1 flex flex-wrap gap-3 text-xs text-muted-foreground">
+      <div className="relative">
+        <input
+          type="text"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          value={value}
+          onChange={(e) => onInputChange(e.target.value)}
+          required={required}
+          placeholder="0"
+          className={cn(
+            "w-full rounded-xl border border-border bg-surface py-2.5 pl-4 pr-12 text-sm text-foreground",
+            "placeholder:text-muted-foreground/60 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15",
+            "tabular-nums shadow-sm transition-all"
+          )}
+        />
+        <button
+          type="button"
+          onClick={openCalc}
+          title="Открыть калькулятор"
+          aria-label="Открыть калькулятор"
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-2 text-muted-foreground transition-colors hover:bg-brand/10 hover:text-brand"
+        >
+          <Calculator size={18} />
+        </button>
+      </div>
+      {(rate > 0 || distanceKm) && (
+        <p className="text-xs text-muted-foreground">
           {rate > 0 && <span>{rate.toLocaleString("ru-RU")} ₽</span>}
-          {distanceKm ? <span>≈ {distanceKm} км</span> : null}
-          {rate > 0 && distanceKm ? <span className="text-brand font-medium">{perKm}</span> : null}
-        </div>
-      </button>
-      <input type="hidden" value={value} required={required} />
+          {rate > 0 && distanceKm ? " · " : null}
+          {distanceKm ? <span>≈ {Math.round(distanceKm)} км</span> : null}
+          {rate > 0 && distanceKm ? (
+            <span className="ml-1 font-medium text-brand">{perKm}</span>
+          ) : null}
+        </p>
+      )}
 
       {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40" onClick={() => setOpen(false)}>
-          <div className="w-full max-w-sm rounded-2xl border border-border bg-surface p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <div className="rounded-lg border border-border bg-background px-3 py-2 mb-3 text-right text-2xl font-semibold tabular-nums min-h-[44px]">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-border bg-surface p-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-1 flex items-center justify-between">
+              <p className="text-sm font-semibold text-foreground">Калькулятор ставки</p>
+              <button
+                type="button"
+                className="rounded-lg px-2 py-1 text-xs text-muted-foreground hover:bg-surface-hover"
+                onClick={() => setOpen(false)}
+              >
+                Закрыть
+              </button>
+            </div>
+            <div className="mb-3 min-h-[44px] rounded-lg border border-border bg-background px-3 py-2 text-right text-2xl font-semibold tabular-nums">
               {Number(display.replace(",", ".")).toLocaleString("ru-RU")}
             </div>
-            <div className="grid grid-cols-6 gap-1.5 text-sm">
+            <div className="grid grid-cols-4 gap-1.5 text-sm">
               {ROWS.flat().map((key, i) => (
                 <button
                   key={`${key}-${i}`}
                   type="button"
                   onClick={() => handleKey(key)}
                   className={cn(
-                    "rounded-lg border border-border py-2.5 font-medium hover:bg-surface-hover",
-                    (key === "+" || key === "-" || key === "*" || key === "/" || key === "=" || key === "C" || key === "CE" || key === "OK") && "text-red-500"
+                    "rounded-lg border border-border py-2.5 font-medium transition-colors hover:bg-surface-hover",
+                    key === "OK" && "bg-brand text-white hover:bg-brand-light border-brand",
+                    (key === "+" || key === "-" || key === "*" || key === "/" || key === "=") &&
+                      "text-brand"
                   )}
                 >
                   {key}

@@ -8,6 +8,8 @@ import { apiError, apiSuccess, handleApiError } from "@/lib/api-helpers";
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR || "./uploads";
 const MAX_SIZE = 3 * 1024 * 1024;
+const ALLOWED_IMG_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp"]);
+const ALLOWED_IMG_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 export async function GET(request: NextRequest) {
   try {
@@ -45,12 +47,16 @@ export async function POST(request: NextRequest) {
     if (!file || !vehicleId) return apiError("Не указан файл или ТС");
     if (file.size > MAX_SIZE) return apiError("Файл слишком большой (макс. 3 МБ)");
 
+    const ext = path.extname(file.name).toLowerCase();
+    if (!ALLOWED_IMG_EXTENSIONS.has(ext)) return apiError("Допустимые форматы: JPG, PNG, WEBP");
+    const mime = (file.type || "").split(";")[0].trim().toLowerCase();
+    if (mime && !ALLOWED_IMG_MIMES.has(mime)) return apiError("Недопустимый MIME-тип файла");
+
     const vehicle = await prisma.vehicle.findFirst({
       where: { id: vehicleId, companyId: session.companyId },
     });
     if (!vehicle) return apiError("ТС не найдено", 404);
 
-    const ext = path.extname(file.name) || ".jpg";
     const storedName = `vehicle-avatars/${vehicleId}-${randomUUID()}${ext}`;
     const uploadPath = path.resolve(UPLOAD_DIR);
     await mkdir(path.join(uploadPath, "vehicle-avatars"), { recursive: true });

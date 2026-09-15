@@ -10,6 +10,10 @@ import {
   type DriverPayload,
   driverDetailInclude,
 } from "@/lib/driver-service";
+import { listOperationBans } from "@/lib/fleet-problem-service";
+import { inferOdometerSource } from "@/lib/vehicle-odometer";
+import { vehicleInspectionFacts } from "@/lib/inspection-service";
+import { tanksRequiredError } from "@/lib/fuel-options";
 
 const vehicleInclude = {
   driver: { select: { fullName: true } },
@@ -23,7 +27,7 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const companyId = searchParams.get("companyId") || session.companyId;
 
-    const [vehicles, drivers] = await Promise.all([
+    const [vehicles, drivers, bans] = await Promise.all([
       prisma.vehicle.findMany({
         where: { companyId },
         include: vehicleInclude,
@@ -34,15 +38,35 @@ export async function GET(request: NextRequest) {
         include: driverDetailInclude,
         orderBy: { fullName: "asc" },
       }),
+      listOperationBans(companyId),
     ]);
 
-    return apiSuccess({ vehicles, drivers });
+    const banByVehicle = new Map(bans.filter((b) => b.vehicleId).map((b) => [b.vehicleId as string, b]));
+    const facts = await Promise.all(vehicles.map((v) => vehicleInspectionFacts(companyId, v.id)));
+    const vehiclesWithBan = vehicles.map((v, i) => {
+      const ban = banByVehicle.get(v.id);
+      return {
+        ...v,
+        operationBan: Boolean(ban),
+        operationBanProblem: ban
+          ? { id: ban.id, number: ban.number, title: ban.title }
+          : null,
+        lastInspection: facts[i],
+      };
+    });
+
+    return apiSuccess({ vehicles: vehiclesWithBan, drivers });
   } catch (error) {
     return handleApiError(error);
   }
 }
 
 function vehicleDataFromBody(body: Record<string, unknown>, kind: "truck" | "trailer") {
+  const odometerKm = body.odometerKm as number | undefined;
+  const gpsEnabled = (body.gpsEnabled as boolean) ?? false;
+  const odometerSource =
+    (body.odometerSource as string | undefined) ||
+    (odometerKm != null ? inferOdometerSource(gpsEnabled) : undefined);
   return {
     truckNumber: body.truckNumber as string,
     trailerNumber: kind === "trailer" ? (body.trailerNumber as string || body.truckNumber as string) : (body.trailerNumber as string | undefined),
@@ -50,10 +74,15 @@ function vehicleDataFromBody(body: Record<string, unknown>, kind: "truck" | "tra
     displayName: body.displayName as string | undefined,
     manufactureYear: body.manufactureYear as number | undefined,
     makeModel: body.makeModel as string | undefined,
+    make: body.make as string | undefined,
+    model: body.model as string | undefined,
     vin: body.vin as string | undefined,
+    stsSeries: body.stsSeries as string | undefined,
     stsNumber: body.stsNumber as string | undefined,
     garageNumber: body.garageNumber as string | undefined,
-    odometerKm: body.odometerKm as number | undefined,
+    odometerKm,
+    odometerSource,
+    odometerUpdatedAt: odometerKm != null ? new Date() : undefined,
     counterType: (body.counterType as string) || "odometer",
     secondCounterEnabled: (body.secondCounterEnabled as boolean) ?? false,
     gibddFinesEnabled: (body.gibddFinesEnabled as boolean) ?? false,
@@ -69,6 +98,9 @@ function vehicleDataFromBody(body: Record<string, unknown>, kind: "truck" | "tra
     gpsEnabled: (body.gpsEnabled as boolean) ?? false,
     notes: body.notes as string | undefined,
     fuelSettings: body.fuelSettings ?? undefined,
+    axleLayout: body.axleLayout ?? undefined,
+    defaultProblemResponsibleUserId: (body.defaultProblemResponsibleUserId as string | undefined) || null,
+    defaultProblemResponsibleName: (body.defaultProblemResponsibleName as string | undefined) || null,
   };
 }
 
@@ -80,6 +112,8 @@ export async function POST(request: NextRequest) {
 
     if (body.type === "vehicle") {
       const kind = (body.vehicleKind || "truck") as "truck" | "trailer";
+      const tankError = tanksRequiredError(kind, body.fuelSettings);
+      if (tankError) return apiError(tankError, 400);
       const vehicle = await prisma.vehicle.create({
         data: {
           companyId,
@@ -98,8 +132,9 @@ export async function POST(request: NextRequest) {
       if (!payload.phones?.some((p) => p.phone?.trim())) {
         return apiError("Добавьте хотя бы один телефон");
       }
+      const isQuick = body.quick === true;
       const primaryDoc = payload.identityDocuments?.find((d) => d.number?.trim());
-      if (!primaryDoc) {
+      if (!isQuick && !primaryDoc) {
         return apiError("Укажите основное удостоверение личности");
       }
 
@@ -109,7 +144,7 @@ export async function POST(request: NextRequest) {
           data: { companyId, ...core },
         });
         await replaceDriverPhones(tx, created.id, payload.phones);
-        await replaceDriverIdentityDocuments(tx, created.id, payload.identityDocuments);
+        await replaceDriverIdentityDocuments(tx, created.id, payload.identityDocuments || []);
         if (core.assignedVehicleId) {
           await syncDriverVehicle(tx, companyId, created.id, core.assignedVehicleId);
         }

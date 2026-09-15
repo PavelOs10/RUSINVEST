@@ -1,5 +1,5 @@
-import { CarrierSectionPage } from "@/components/features/carrier-section-page";
+import { redirect } from "next/navigation";
 
-export default function GlonassPage() {
-  return <CarrierSectionPage title="ГЛОНАСС" description="Интеграция с системами ГЛОНАСС / GPS-мониторинга" />;
+export default function Page() {
+  redirect("/carrier/settings/integrations");
 }

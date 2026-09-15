@@ -10,6 +10,11 @@ import {
 import bcrypt from "bcryptjs";
 import { estimateTotalWeight, mapDetailedContainerToLegacy } from "../src/lib/order-options";
 import { estimateCityDistance } from "../src/lib/distances";
+import {
+  getOrCreateNominalAccount,
+  recordLedgerEvent,
+  syncNominalAccountFromModules,
+} from "../src/lib/nominal-account";
 
 const prisma = new PrismaClient();
 
@@ -619,6 +624,20 @@ const ORDER_TEMPLATES: OrderSeed[] = [
 async function main() {
   console.log("Seeding database...");
 
+  await prisma.platformActionLog.deleteMany();
+  await prisma.bankTransaction.deleteMany();
+  await prisma.bankSettlementAccount.deleteMany();
+  await prisma.bankAccount.deleteMany();
+  await prisma.tripMoneyAudit.deleteMany();
+  await prisma.tripMoneyPayment.deleteMany();
+  await prisma.tripMoneyRequest.deleteMany();
+  await prisma.tripMoneyLimit.deleteMany();
+  await prisma.tripMoneySettings.deleteMany();
+  await prisma.leasingAppMessage.deleteMany();
+  await prisma.leasingAppDocument.deleteMany();
+  await prisma.leasingAppEvent.deleteMany();
+  await prisma.leasingQuote.deleteMany();
+  await prisma.leasingApplication.deleteMany();
   await prisma.backhaulSuggestion.deleteMany();
   await prisma.financeRecord.deleteMany();
   await prisma.invoice.deleteMany();
@@ -635,12 +654,14 @@ async function main() {
 
   const platform = await prisma.company.create({
     data: {
-      companyName: "РУСИНВЕСТ",
+      companyName: "ООО «РУСИНВЕСТ-ЛОГИСТИК»",
       companyType: "platform_operator",
-      inn: "7701234567",
-      city: "Москва",
-      phone: "+7 (495) 123-45-67",
-      email: "info@rusinvest.ru",
+      inn: "2315210750",
+      city: "Новороссийск",
+      address: "353912, Россия, Краснодарский край, г. Новороссийск, пер. Днепровского, 4, к. 9, оф. 2",
+      contactPerson: "Соболев Дмитрий Игоревич",
+      phone: "8-800-234-86-88",
+      email: "d.sobolev@rsnvs.ru",
       vatMode: "vat_22",
     },
   });
@@ -938,7 +959,7 @@ async function main() {
     },
   });
 
-  await prisma.vehicle.create({
+  const vehicle3 = await prisma.vehicle.create({
     data: {
       companyId: carrier.id,
       truckNumber: "Е111КК161",
@@ -1091,7 +1112,7 @@ async function main() {
       actualDepartureAt: new Date("2026-05-27T06:20:00"),
       loadedMiles: 280,
       revenue: 41000,
-      status: "loaded",
+      status: "en_route",
     },
   });
 
@@ -1107,6 +1128,8 @@ async function main() {
     data: {
       orderId: createdOrders["RI-2026-00007"].id,
       carrierCompanyId: carrier.id,
+      assignedVehicleId: vehicle1.id,
+      assignedDriverId: driver1.id,
       dispatcherId: dispatcher.id,
       startCity: "Новороссийск",
       endCity: "Воронеж",
@@ -1121,6 +1144,8 @@ async function main() {
     data: {
       orderId: createdOrders["RI-2026-00008"].id,
       carrierCompanyId: carrier.id,
+      assignedVehicleId: vehicle2.id,
+      assignedDriverId: driver2.id,
       dispatcherId: dispatcher.id,
       startCity: "Новороссийск",
       endCity: "Москва",
@@ -1157,7 +1182,7 @@ async function main() {
         tollCostEstimate: 1700,
         extraCosts: 1200,
         marginFact: 35560,
-        paymentStatus: "pending",
+        paymentStatus: "unpaid",
       },
       {
         tripId: docsTrip.id,
@@ -1264,6 +1289,598 @@ async function main() {
       },
     ],
   });
+
+  await prisma.order.update({
+    where: { id: createdOrders["RI-2026-00001"].id },
+    data: { containerNumbers: ["MSKU 2345671"] },
+  });
+  await prisma.order.update({
+    where: { id: createdOrders["RI-2026-00016"].id },
+    data: { containerNumbers: ["FCIU 8891203"] },
+  });
+  await prisma.order.update({
+    where: { id: createdOrders["RI-2026-00007"].id },
+    data: { containerNumbers: ["TCLU 4510028"] },
+  });
+  await prisma.order.update({
+    where: { id: createdOrders["RI-2026-00008"].id },
+    data: { containerNumbers: ["FCIU 2345678"] },
+  });
+
+  await prisma.tripMoneySettings.create({
+    data: {
+      id: "default",
+      reserveStatuses: ["pending_review", "needs_data", "to_pay"],
+      eligibleTripStatuses: [
+        "accepted",
+        "en_route",
+        "at_pickup",
+        "loaded",
+        "at_dropoff",
+        "unloaded",
+        "returned",
+        "awaiting_documents",
+        "completed",
+      ],
+      allowOverLimitApproval: false,
+      payerLegalName: "ООО «РУСИНВЕСТ-ЛОГИСТИК»",
+      payerInn: "2315210750",
+    },
+  });
+
+  await prisma.tripMoneyLimit.createMany({
+    data: [
+      { tripId: trip1.id, companyId: carrier.id, approvedAmount: 60000, createdByUserId: admin.id },
+      { tripId: tripCoffee.id, companyId: carrier.id, approvedAmount: 28000, createdByUserId: admin.id },
+      { tripId: completedTrip.id, companyId: carrier.id, approvedAmount: 50000, createdByUserId: admin.id },
+      { tripId: docsTrip.id, companyId: carrier.id, approvedAmount: 90000, createdByUserId: admin.id },
+    ],
+  });
+
+  await prisma.financeRecord.create({
+    data: {
+      tripId: trip1.id,
+      revenueAmount: 85000,
+      driverPayment: 29750,
+      fuelCostEstimate: 12780,
+      paymentStatus: "unpaid",
+    },
+  });
+  await prisma.financeRecord.create({
+    data: {
+      tripId: tripCoffee.id,
+      revenueAmount: 41000,
+      paymentStatus: "unpaid",
+    },
+  });
+
+  const frTrip1 = await prisma.financeRecord.findUniqueOrThrow({ where: { tripId: trip1.id } });
+  const frCompleted = await prisma.financeRecord.findUniqueOrThrow({ where: { tripId: completedTrip.id } });
+  const frDocs = await prisma.financeRecord.findUniqueOrThrow({ where: { tripId: docsTrip.id } });
+
+  const reqGsm = await prisma.tripMoneyRequest.create({
+    data: {
+      number: "TM-2026-0001",
+      tripId: trip1.id,
+      companyId: carrier.id,
+      vehicleId: vehicle1.id,
+      category: "gsm",
+      amount: 12500,
+      supplierName: "ПАО «ЛУКОЙЛ»",
+      supplierInn: "7706060166",
+      paymentPurpose: "Оплата топлива по маршруту Москва — Санкт-Петербург",
+      basisFileName: "Счёт №54321-ГСМ.pdf",
+      basisUrl: null,
+      status: "paid",
+      createdByUserId: carrierUser.id,
+      submittedAt: new Date("2026-05-25T11:20:00"),
+      reviewedByUserId: admin.id,
+      reviewedAt: new Date("2026-05-25T12:10:00"),
+    },
+  });
+  const reqPlaton = await prisma.tripMoneyRequest.create({
+    data: {
+      number: "TM-2026-0002",
+      tripId: trip1.id,
+      companyId: carrier.id,
+      vehicleId: vehicle1.id,
+      category: "platon",
+      amount: 4540,
+      supplierName: "РТИТС — Платон",
+      supplierInn: "7709860800",
+      paymentPurpose: "Проезд по М-4 «Дон», участок по маршруту рейса",
+      basisFileName: "Счёт Платон-М4.pdf",
+      status: "paid",
+      createdByUserId: carrierUser.id,
+      submittedAt: new Date("2026-05-25T13:00:00"),
+      reviewedByUserId: admin.id,
+      reviewedAt: new Date("2026-05-25T13:40:00"),
+    },
+  });
+  await prisma.tripMoneyRequest.create({
+    data: {
+      number: "TM-2026-0003",
+      tripId: trip1.id,
+      companyId: carrier.id,
+      vehicleId: vehicle1.id,
+      category: "repair",
+      amount: 15000,
+      supplierName: "ООО «Автосервис Юг»",
+      supplierInn: "2315012345",
+      paymentPurpose: "Замена тормозных колодок тягача",
+      relatedWorks: "Колодки передней оси, работа 2 н/ч",
+      basisFileName: "Счёт №8821-ремонт.pdf",
+      status: "pending_review",
+      createdByUserId: carrierUser.id,
+      submittedAt: new Date("2026-05-26T09:15:00"),
+    },
+  });
+  const reqAvtodor = await prisma.tripMoneyRequest.create({
+    data: {
+      number: "TM-2026-0004",
+      tripId: docsTrip.id,
+      companyId: carrier.id,
+      vehicleId: vehicle2.id,
+      category: "avtodor",
+      amount: 8200,
+      supplierName: "ГК «Автодор»",
+      paymentPurpose: "Проезд по платным участкам М-4",
+      basisFileName: "Счёт Автодор.pdf",
+      status: "paid",
+      createdByUserId: carrierUser.id,
+      submittedAt: new Date("2026-05-20T10:00:00"),
+      reviewedByUserId: admin.id,
+      reviewedAt: new Date("2026-05-20T11:00:00"),
+    },
+  });
+  const reqParts = await prisma.tripMoneyRequest.create({
+    data: {
+      number: "TM-2026-0005",
+      tripId: completedTrip.id,
+      companyId: carrier.id,
+      vehicleId: vehicle1.id,
+      category: "spare_parts",
+      amount: 18600,
+      supplierName: "ООО «ТракПартс»",
+      paymentPurpose: "Фильтр масляный и комплект прокладок",
+      relatedWorks: "Фильтр LF9009, прокладки ГБЦ",
+      basisFileName: "УПД-7741.pdf",
+      status: "paid",
+      createdByUserId: carrierUser.id,
+      submittedAt: new Date("2026-05-22T16:00:00"),
+      reviewedByUserId: admin.id,
+      reviewedAt: new Date("2026-05-22T17:30:00"),
+    },
+  });
+  await prisma.tripMoneyRequest.create({
+    data: {
+      number: "TM-2026-0006",
+      tripId: tripCoffee.id,
+      companyId: carrier.id,
+      vehicleId: vehicle2.id,
+      category: "gsm",
+      amount: 9800,
+      supplierName: "АО «Газпромнефть»",
+      paymentPurpose: "Заправка на АЗС по маршруту Новороссийск — Ростов-на-Дону",
+      status: "to_pay",
+      createdByUserId: carrierUser.id,
+      submittedAt: new Date("2026-05-27T07:40:00"),
+      reviewedByUserId: dispatcher.id,
+      reviewedAt: new Date("2026-05-27T08:10:00"),
+    },
+  });
+
+  async function seedOffsetPayment(financeRecordId: string, tripId: string, amount: number, comment: string) {
+    return prisma.payment.create({
+      data: {
+        financeRecordId,
+        tripId,
+        amountKopecks: Math.round(amount * 100),
+        method: "trip_money_expense",
+        paidAt: new Date("2026-05-25T14:00:00"),
+        createdByUserId: admin.id,
+        payerName: "ООО «РУСИНВЕСТ-ЛОГИСТИК»",
+        comment,
+      },
+    });
+  }
+
+  const payGsm = await seedOffsetPayment(frTrip1.id, trip1.id, 12500, "Оплата расхода поставщику ПАО «ЛУКОЙЛ» (зачёт по рейсу)");
+  const payPlaton = await seedOffsetPayment(frTrip1.id, trip1.id, 4540, "Оплата расхода поставщику РТИТС — Платон (зачёт по рейсу)");
+  const payAvtodor = await seedOffsetPayment(frDocs.id, docsTrip.id, 8200, "Оплата расхода ГК «Автодор» (зачёт по рейсу)");
+  const payParts = await seedOffsetPayment(frCompleted.id, completedTrip.id, 18600, "Оплата расхода ООО «ТракПартс» (зачёт по рейсу)");
+
+  await prisma.tripMoneyPayment.createMany({
+    data: [
+      {
+        requestId: reqGsm.id,
+        tripId: trip1.id,
+        vehicleId: vehicle1.id,
+        companyId: carrier.id,
+        amount: 12500,
+        recipientName: "ПАО «ЛУКОЙЛ»",
+        recipientInn: "7706060166",
+        purpose: "Оплата топлива по маршруту Москва — Санкт-Петербург",
+        status: "paid",
+        paymentSource: "partner_gsm",
+        paymentDocName: "Платёжка-TM-2026-0001.pdf",
+        paymentDocNumber: "TM-2026-0001",
+        payerLegalName: "ООО «РУСИНВЕСТ-ЛОГИСТИК»",
+        payerInn: "2315210750",
+        confirmedByUserId: admin.id,
+        settlementPaymentId: payGsm.id,
+        paidAt: new Date("2026-05-25T14:05:00"),
+      },
+      {
+        requestId: reqPlaton.id,
+        tripId: trip1.id,
+        vehicleId: vehicle1.id,
+        companyId: carrier.id,
+        amount: 4540,
+        recipientName: "РТИТС — Платон",
+        recipientInn: "7709860800",
+        purpose: "Проезд по М-4 «Дон», участок по маршруту рейса",
+        status: "paid",
+        paymentSource: "partner_platon",
+        paymentDocName: "Платёжка-TM-2026-0002.pdf",
+        paymentDocNumber: "TM-2026-0002",
+        payerLegalName: "ООО «РУСИНВЕСТ-ЛОГИСТИК»",
+        payerInn: "2315210750",
+        confirmedByUserId: admin.id,
+        settlementPaymentId: payPlaton.id,
+        paidAt: new Date("2026-05-25T14:20:00"),
+      },
+      {
+        requestId: reqAvtodor.id,
+        tripId: docsTrip.id,
+        vehicleId: vehicle2.id,
+        companyId: carrier.id,
+        amount: 8200,
+        recipientName: "ГК «Автодор»",
+        purpose: "Проезд по платным участкам М-4",
+        status: "paid",
+        paymentSource: "partner_avtodor",
+        paymentDocName: "Платёжка-TM-2026-0004.pdf",
+        paymentDocNumber: "TM-2026-0004",
+        payerLegalName: "ООО «РУСИНВЕСТ-ЛОГИСТИК»",
+        payerInn: "2315210750",
+        confirmedByUserId: admin.id,
+        settlementPaymentId: payAvtodor.id,
+        paidAt: new Date("2026-05-20T12:00:00"),
+      },
+      {
+        requestId: reqParts.id,
+        tripId: completedTrip.id,
+        vehicleId: vehicle1.id,
+        companyId: carrier.id,
+        amount: 18600,
+        recipientName: "ООО «ТракПартс»",
+        purpose: "Фильтр масляный и комплект прокладок",
+        status: "paid",
+        paymentSource: "bank_transfer",
+        paymentDocName: "Платёжка-TM-2026-0005.pdf",
+        paymentDocNumber: "TM-2026-0005",
+        payerLegalName: "ООО «РУСИНВЕСТ-ЛОГИСТИК»",
+        payerInn: "2315210750",
+        confirmedByUserId: admin.id,
+        settlementPaymentId: payParts.id,
+        paidAt: new Date("2026-05-22T18:00:00"),
+      },
+    ],
+  });
+
+  await prisma.tripMoneyAudit.createMany({
+    data: [
+      { tripId: trip1.id, actorId: admin.id, action: "limit_updated", payload: { approvedAmount: 60000 } },
+      { tripId: trip1.id, requestId: reqGsm.id, actorId: carrierUser.id, action: "request_submitted" },
+      { tripId: trip1.id, requestId: reqGsm.id, actorId: admin.id, action: "request_paid" },
+    ],
+  });
+
+  await prisma.financeRecord.update({
+    where: { tripId: trip1.id },
+    data: { paymentStatus: "partial" },
+  });
+  await prisma.financeRecord.update({
+    where: { tripId: completedTrip.id },
+    data: { paymentStatus: "partial" },
+  });
+  await prisma.financeRecord.update({
+    where: { tripId: docsTrip.id },
+    data: { paymentStatus: "partial" },
+  });
+
+  await prisma.payment.createMany({
+    data: [
+      {
+        financeRecordId: frDocs.id,
+        tripId: docsTrip.id,
+        amountKopecks: 18_000_000,
+        method: "bank_transfer",
+        paidAt: new Date("2026-08-21T14:35:00"),
+        createdByUserId: admin.id,
+        payerName: "ООО «Торговый Дом Север»",
+        comment: "Перевозка Новороссийск — Москва",
+      },
+      {
+        financeRecordId: frCompleted.id,
+        tripId: completedTrip.id,
+        amountKopecks: 32_000_000,
+        method: "bank_transfer",
+        paidAt: new Date("2026-08-19T16:10:00"),
+        createdByUserId: admin.id,
+        payerName: "ООО «АгроЛогистик Юг»",
+        comment: "Перевозка Новороссийск — Воронеж",
+      },
+      {
+        financeRecordId: frTrip1.id,
+        tripId: trip1.id,
+        amountKopecks: 8_500_000,
+        method: "bank_transfer",
+        paidAt: new Date("2026-08-18T11:20:00"),
+        createdByUserId: admin.id,
+        payerName: "ООО «Торговый Дом Север»",
+        comment: "Перевозка Москва — Санкт-Петербург",
+      },
+      {
+        financeRecordId: frDocs.id,
+        tripId: docsTrip.id,
+        amountKopecks: 25_000_000,
+        method: "bank_transfer",
+        paidAt: new Date("2026-08-12T09:40:00"),
+        createdByUserId: admin.id,
+        payerName: "ООО «Торговый Дом Север»",
+        comment: "Доплата по рейсу RI-2026-00008",
+      },
+    ],
+  });
+
+  const workingCapitalApp = await prisma.financingApplication.create({
+    data: {
+      companyId: carrier.id,
+      kind: "working_capital",
+      status: "completed",
+      amount: 1_200_000,
+      termMonths: 12,
+      contactName: "Петров Сергей",
+      contactPhone: "+79001234570",
+      payloadJson: { stage: "funds_disbursed", financingFormat: "credit_line" },
+      adminComment: "Средства зачислены на номинальный счёт",
+    },
+  });
+
+  const account = await getOrCreateNominalAccount(carrier.id);
+  await prisma.bankAccount.update({
+    where: { id: account.id },
+    data: {
+      workingCapitalLimit: 2_000_000,
+      notifyEmail: "carrier@trans.ru",
+    },
+  });
+  const firstAccountNumber = "40702810900000001234";
+  const existingFirst =
+    account.settlementAccounts.find((s) => s.accountNumber === firstAccountNumber) || account.settlementAccounts[0];
+  if (existingFirst) {
+    await prisma.bankSettlementAccount.update({
+      where: { id: existingFirst.id },
+      data: {
+        label: "Основной расчётный счёт",
+        companyName: "ООО «ТрансКонтейнер Плюс»",
+        bankName: "АО «АЛЬФА-БАНК»",
+        bik: "044525593",
+        accountNumber: firstAccountNumber,
+        correspondentAccount: "30101810200000000593",
+        inn: "2310123456",
+        isDefault: true,
+      },
+    });
+  } else {
+    await prisma.bankSettlementAccount.create({
+      data: {
+        bankAccountId: account.id,
+        label: "Основной расчётный счёт",
+        companyName: "ООО «ТрансКонтейнер Плюс»",
+        bankName: "АО «АЛЬФА-БАНК»",
+        bik: "044525593",
+        accountNumber: firstAccountNumber,
+        correspondentAccount: "30101810200000000593",
+        inn: "2310123456",
+        isDefault: true,
+      },
+    });
+  }
+  const secondAccountNumber = "40702810100000005678";
+  const refreshed = await prisma.bankAccount.findUniqueOrThrow({
+    where: { id: account.id },
+    include: { settlementAccounts: true },
+  });
+  const hasSecond = refreshed.settlementAccounts.some((s) => s.accountNumber === secondAccountNumber);
+  if (!hasSecond) {
+    await prisma.bankSettlementAccount.create({
+      data: {
+        bankAccountId: account.id,
+        label: "Резервный расчётный счёт",
+        companyName: "ООО «ТрансКонтейнер Плюс»",
+        bankName: "ПАО СБЕРБАНК",
+        bik: "044525225",
+        accountNumber: secondAccountNumber,
+        correspondentAccount: "30101810400000000225",
+        inn: "2310123456",
+        isDefault: false,
+      },
+    });
+  }
+
+  const extraOps: Array<{
+    type: "topup" | "commission" | "repair" | "repayment" | "withdrawal" | "offset";
+    amount: number;
+    at: string;
+    counterparty: string;
+    purpose: string;
+    status?: "executed" | "processing" | "rejected";
+    errorReason?: string;
+    tripId?: string;
+    tripNumber?: string;
+    vehicleLabel?: string;
+  }> = [
+    {
+      type: "topup",
+      amount: 500_000,
+      at: "2026-05-01T10:00:00",
+      counterparty: "ООО «ТрансКонтейнер Плюс»",
+      purpose: "Пополнение номинального счёта",
+    },
+    {
+      type: "repayment",
+      amount: 1_015_000,
+      at: "2026-08-10T15:20:00",
+      counterparty: "РУСИНВЕСТ",
+      purpose: "Погашение оборотных средств",
+    },
+    {
+      type: "repayment",
+      amount: 40_000,
+      at: "2026-08-20T12:15:00",
+      counterparty: "РУСИНВЕСТ",
+      purpose: "Частичное погашение финансирования",
+    },
+    {
+      type: "repair",
+      amount: 15_800,
+      at: "2026-08-19T09:05:00",
+      counterparty: "СТО «ТехСервис»",
+      purpose: "Ремонт ходовой части",
+      tripNumber: "RI-2026-00007",
+      tripId: completedTrip.id,
+      vehicleLabel: "Volvo FH · А123БВ777",
+    },
+    {
+      type: "commission",
+      amount: 2_400,
+      at: "2026-08-21T08:10:00",
+      counterparty: "РУСИНВЕСТ",
+      purpose: "Комиссия за обслуживание номинального счёта",
+    },
+    {
+      type: "withdrawal",
+      amount: 150_000,
+      at: "2026-08-21T17:46:00",
+      counterparty: "ООО «ТрансКонтейнер Плюс»",
+      purpose: "Вывод на расчётный счёт 40702810900000001234",
+      status: "processing",
+    },
+    {
+      type: "offset",
+      amount: 12_500,
+      at: "2026-08-18T14:10:00",
+      counterparty: "ООО «СтройМастер»",
+      purpose: "Зачёт оплаты ГСМ во взаиморасчётах по рейсу",
+      tripNumber: "RI-2026-00007",
+      tripId: completedTrip.id,
+    },
+    {
+      type: "withdrawal",
+      amount: 50_000,
+      at: "2026-08-22T11:20:00",
+      counterparty: "ООО «ТрансКонтейнер Плюс»",
+      purpose: "Вывод на расчётный счёт",
+      status: "rejected",
+      errorReason: "Превышен дневной лимит вывода",
+    },
+  ];
+
+  for (const [i, op] of extraOps.entries()) {
+    await recordLedgerEvent({
+      companyId: carrier.id,
+      type: op.type,
+      amount: op.amount,
+      occurredAt: new Date(op.at),
+      counterparty: op.counterparty,
+      purpose: op.purpose,
+      status: op.status ?? "executed",
+      errorReason: op.errorReason,
+      tripId: op.tripId,
+      tripNumber: op.tripNumber,
+      vehicleLabel: op.vehicleLabel,
+      source: "seed",
+      sourceId: `seed-${i + 1}`,
+    });
+  }
+
+  await recordLedgerEvent({
+    companyId: carrier.id,
+    type: "working_capital",
+    amount: 1_200_000,
+    occurredAt: new Date("2026-05-02T12:00:00"),
+    counterparty: "РУСИНВЕСТ",
+    purpose: "Оборотные средства — предоставление финансирования",
+    status: "executed",
+    source: "financing",
+    sourceId: workingCapitalApp.id,
+    sourceUrl: "/carrier/financing/working-capital",
+  });
+
+  await syncNominalAccountFromModules(carrier.id);
+
+  const { seedFleetProblemsModule } = await import("./seed-fleet-problems");
+  await seedFleetProblemsModule(prisma, {
+    companyId: carrier.id,
+    carrierUserId: carrierUser.id,
+    carrierUserName: carrierUser.fullName,
+    vehicle1Id: vehicle1.id,
+    vehicle2Id: vehicle2.id,
+    vehicle3Id: vehicle3.id,
+    trailer1Id: trailer1.id,
+    trailer2Id: trailer2.id,
+    driver1Id: driver1.id,
+    driver2Id: driver2.id,
+    trip1Id: trip1.id,
+  });
+
+  const { seedPlannedMaintenanceModule } = await import("./seed-planned-maintenance");
+  await seedPlannedMaintenanceModule(prisma, {
+    companyId: carrier.id,
+    carrierUserId: carrierUser.id,
+    carrierUserName: carrierUser.fullName,
+    carrierUserEmail: carrierUser.email,
+  });
+
+  const { seedTiresModule } = await import("./seed-tires");
+  await seedTiresModule(prisma, {
+    companyId: carrier.id,
+    companyName: carrier.companyName,
+    carrierUserId: carrierUser.id,
+    carrierUserName: carrierUser.fullName,
+  });
+
+  const { seedDriverInspectionsModule } = await import("./seed-driver-inspections");
+  await seedDriverInspectionsModule(prisma, {
+    companyId: carrier.id,
+    companyName: carrier.companyName,
+    carrierUserId: carrierUser.id,
+    carrierUserName: carrierUser.fullName,
+  });
+
+  const commissionTx = await prisma.bankTransaction.findFirst({
+    where: { accountId: account.id, source: "seed", sourceId: "seed-5" },
+  });
+  if (commissionTx) {
+    const { createNominalReceiptPdf } = await import("../src/lib/nominal-account-files");
+    const file = await createNominalReceiptPdf({
+      operationNumber: commissionTx.operationNumber,
+      typeLabel: "Комиссия / услуги",
+      amount: 2400,
+      occurredAt: commissionTx.occurredAt,
+      counterparty: "РУСИНВЕСТ",
+      purpose: commissionTx.purpose,
+      statusLabel: "Проведено",
+      companyName: "ООО «ТрансКонтейнер Плюс»",
+    });
+    await prisma.bankTransaction.update({
+      where: { id: commissionTx.id },
+      data: { documentPath: file.filePath, documentName: file.fileName },
+    });
+  }
 
   console.log("Seed completed!");
   console.log(`Created ${ORDER_TEMPLATES.length} orders with extended fields.`);

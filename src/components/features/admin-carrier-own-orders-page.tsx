@@ -22,6 +22,7 @@ type OwnTripRow = {
   order: {
     id: string;
     orderNumber: string;
+    carrierInternalNumber?: string | null;
     externalCustomerName?: string | null;
     pickupCity: string;
     dropoffCity: string;
@@ -67,6 +68,7 @@ export function AdminCarrierOwnOrdersPage() {
         trip.carrierCompany?.companyName,
         trip.order.externalCustomerName,
         trip.order.orderNumber,
+        trip.order.carrierInternalNumber,
         trip.order.pickupCity,
         trip.order.dropoffCity,
         trip.assignedDriver?.fullName,
@@ -138,7 +140,7 @@ export function AdminCarrierOwnOrdersPage() {
             </thead>
             <tbody>
               {slice.map((trip) => {
-                const paymentStatus = trip.financeRecord?.paymentStatus || "pending";
+                const paymentStatus = trip.financeRecord?.paymentStatus || "unpaid";
                 const route = formatOrderRoute(trip.order);
                 return (
                   <tr key={trip.id} className="border-b border-border/50 hover:bg-surface-hover/70 align-top">
@@ -154,7 +156,7 @@ export function AdminCarrierOwnOrdersPage() {
                     </td>
                     <td className={`${td} text-brand font-medium`}>
                       <Link href={`/carrier/trips/${trip.id}?journal=own`} className="hover:underline">
-                        {trip.order.orderNumber}
+                        {trip.order.carrierInternalNumber || trip.order.orderNumber}
                       </Link>
                     </td>
                     <td className={td}>

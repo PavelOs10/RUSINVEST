@@ -1,16 +1,9 @@
 import { requireSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import { UserManagement } from "@/components/features/user-management";
+import { DispatcherOpsTeamPage } from "@/components/features/dispatcher-ops-team-page";
 
 export default async function DispatcherUsersPage() {
-  const session = await requireSession(["dispatcher"]);
+  const session = await requireSession(["dispatcher", "admin"]);
   if (!session) redirect("/login");
-
-  return (
-    <UserManagement
-      actorRole="dispatcher"
-      title="Пользователи"
-      subtitle="Регистрация заказчиков, перевозчиков и водителей"
-    />
-  );
+  return <DispatcherOpsTeamPage />;
 }

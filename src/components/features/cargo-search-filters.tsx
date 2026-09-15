@@ -32,20 +32,24 @@ function WeightRangeFields({
 }) {
   return (
     <div className="space-y-1.5">
-      <span className="text-sm font-medium text-foreground/80">Вес</span>
+      <span className="text-sm font-medium text-foreground/80">Вес, т</span>
       <div className="grid grid-cols-2 gap-2">
         <input
           type="number"
+          step="0.1"
+          min="0"
           placeholder="ОТ"
-          value={minWeight}
-          onChange={(e) => onChange("minWeight", e.target.value)}
+          value={minWeight ? String(Number(minWeight) / 1000) : ""}
+          onChange={(e) => onChange("minWeight", e.target.value ? String(Number(e.target.value) * 1000) : "")}
           className="w-full rounded-xl border border-border bg-surface px-2 py-2 text-xs placeholder:text-muted-foreground/60 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
         />
         <input
           type="number"
+          step="0.1"
+          min="0"
           placeholder="ДО"
-          value={maxWeight}
-          onChange={(e) => onChange("maxWeight", e.target.value)}
+          value={maxWeight ? String(Number(maxWeight) / 1000) : ""}
+          onChange={(e) => onChange("maxWeight", e.target.value ? String(Number(e.target.value) * 1000) : "")}
           className="w-full rounded-xl border border-border bg-surface px-2 py-2 text-xs placeholder:text-muted-foreground/60 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
         />
       </div>
@@ -53,7 +57,15 @@ function WeightRangeFields({
   );
 }
 
-function RadiusField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function RadiusField({
+  value,
+  onChange,
+  origin,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  origin: string;
+}) {
   return (
     <div className="space-y-1.5">
       <span className="text-sm font-medium text-foreground/80">Радиус</span>
@@ -65,6 +77,7 @@ function RadiusField({ value, onChange }: { value: string; onChange: (v: string)
         onChange={(e) => onChange(e.target.value)}
         className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm placeholder:text-muted-foreground/60 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
       />
+      <p className="text-[11px] leading-snug text-muted-foreground">{origin}</p>
     </div>
   );
 }
@@ -121,7 +134,22 @@ export function CargoSearchFilters({
       {direction === "import_route" ? (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Select
-            label="Порт"
+            label="Регион / порт погрузки"
+            options={[
+              { value: "", label: "Все регионы" },
+              { value: "novorossiysk", label: "Новороссийск" },
+            ]}
+            value={values.portRegion || (values.portCode ? "novorossiysk" : "")}
+            onChange={(e) => {
+              const region = e.target.value;
+              update("portRegion", region);
+              if (!region) {
+                update("portCode", "");
+              }
+            }}
+          />
+          <Select
+            label="Терминал"
             options={PORT_SELECT_OPTIONS}
             value={values.portCode || ""}
             onChange={(e) => {
@@ -132,11 +160,6 @@ export function CargoSearchFilters({
             }}
           />
           <CityAutocomplete
-            label="Город погрузки"
-            value={values.pickupCity || ""}
-            onChange={(v) => update("pickupCity", v)}
-          />
-          <CityAutocomplete
             label="Город выгрузки"
             value={values.dropoffCity || ""}
             onChange={(v) => update("dropoffCity", v)}
@@ -144,22 +167,27 @@ export function CargoSearchFilters({
           <RadiusField
             value={values.dropoffRadius || ""}
             onChange={(v) => update("dropoffRadius", v)}
+            origin="От района погрузки (терминал / порт)"
           />
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <CityAutocomplete
             label="Город погрузки"
             value={values.pickupCity || ""}
             onChange={(v) => update("pickupCity", v)}
           />
-          <CityAutocomplete
-            label="Город выгрузки"
-            value={values.dropoffCity || ""}
-            onChange={(v) => update("dropoffCity", v)}
+          <Select
+            label="Регион выгрузки"
+            options={[
+              { value: "", label: "Все регионы" },
+              { value: "novorossiysk", label: "Новороссийск" },
+            ]}
+            value={values.dropoffPortRegion || (values.dropoffPortCode ? "novorossiysk" : "")}
+            onChange={(e) => update("dropoffPortRegion", e.target.value)}
           />
           <Select
-            label="Порт выгрузки"
+            label="Терминал выгрузки"
             options={PORT_SELECT_OPTIONS}
             value={values.dropoffPortCode || ""}
             onChange={(e) => {
@@ -168,6 +196,11 @@ export function CargoSearchFilters({
               const city = getPortCity(code);
               if (city) update("dropoffCity", city);
             }}
+          />
+          <RadiusField
+            value={values.pickupRadius || ""}
+            onChange={(v) => update("pickupRadius", v)}
+            origin="От района выгрузки (терминал / порт)"
           />
         </div>
       )}

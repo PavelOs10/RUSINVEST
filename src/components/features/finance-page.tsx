@@ -95,10 +95,12 @@ function downloadRegistry(invoices: InvoiceRow[]) {
   URL.revokeObjectURL(url);
 }
 
-export function FinancePage() {
+export function FinancePage({ title = "Взаиморасчёты" }: { title?: string }) {
   const router = useRouter();
-  const pathname = usePathname();
-  const orderBase = pathname.startsWith("/shipping-line") ? "/shipping-line/orders" : "/shipper/orders";
+  const pathname = usePathname() || "";
+  const isShippingLine = pathname.startsWith("/shipping-line");
+  const orderBase = isShippingLine ? "/shipping-line/orders" : "/shipper/orders";
+  const financeBase = isShippingLine ? "/shipping-line/finance" : pathname.startsWith("/shipper/invoices") ? "/shipper/invoices" : "/shipper/finance";
   const searchParams = useSearchParams();
   const [data, setData] = useState<{
     invoices: InvoiceRow[];
@@ -112,7 +114,18 @@ export function FinancePage() {
   const { fontSizePx } = useTableFontSize("shipper-finance", 12);
 
   useEffect(() => {
-    fetch("/api/finance").then((r) => r.json()).then(setData);
+    fetch("/api/finance")
+      .then(async (r) => {
+        const payload = await r.json();
+        setData({
+          invoices: Array.isArray(payload.invoices) ? payload.invoices : [],
+          summary: {
+            totalDebt: Number(payload.summary?.totalDebt) || 0,
+            totalPaid: Number(payload.summary?.totalPaid) || 0,
+          },
+        });
+      })
+      .catch(() => setData({ invoices: [], summary: { totalDebt: 0, totalPaid: 0 } }));
   }, []);
 
   const invoices = useMemo(() => {
@@ -177,7 +190,7 @@ export function FinancePage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Взаиморасчёты</h1>
+      <h1 className="text-2xl font-bold">{title}</h1>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Card>
@@ -198,7 +211,7 @@ export function FinancePage() {
             onChange={(e) => setSearch(e.target.value)}
             className="max-w-md"
           />
-          <Button variant="secondary" onClick={() => { setSearch(""); router.push("/shipper/finance"); }}>
+          <Button variant="secondary" onClick={() => { setSearch(""); router.push(financeBase); }}>
             Сбросить
           </Button>
           <Button variant="outline" className="gap-1.5" onClick={() => downloadRegistry(invoices)}>

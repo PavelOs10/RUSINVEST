@@ -1,13 +1,25 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { User, Plus, Trash2, Camera, Copy, Star } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { User, Plus, Trash2, Camera, Copy, Star, ChevronDown, Check } from "lucide-react";
 import { Button } from "@/components/ui";
 import { DateInput } from "@/components/ui/date-input";
 import { cn } from "@/lib/utils";
 import {
+  maskPhoneInput,
+  maskPassportSeries,
+  maskPassportNumber,
+  maskDivisionCode,
+  maskSnils,
+  maskLicenseSeries,
+  maskLicenseNumber,
+  maskInn,
+  isValidPersonInn,
+} from "@/lib/formatters";
+import {
   IDENTITY_DOCUMENT_TYPES,
   DRIVER_STATUS_OPTIONS,
+  LICENSE_CATEGORY_OPTIONS,
   emptyIdentityDocument,
   emptyLicenseForm,
   splitDriverFullName,
@@ -34,6 +46,8 @@ export type DriverDetail = {
   snils?: string | null;
   avatarPath?: string | null;
   licenseNumber?: string | null;
+  licenseCategories?: string[] | null;
+  drivingExperienceYears?: number | null;
   rating?: number | null;
   status?: string;
   assignedVehicleId?: string | null;
@@ -73,11 +87,13 @@ function Field({
   label,
   required,
   className,
+  error,
   children,
 }: {
   label: string;
   required?: boolean;
   className?: string;
+  error?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -87,15 +103,16 @@ function Field({
         {required && <span className="text-red-500"> *</span>}
       </label>
       {children}
+      {error && <p className="text-[10px] text-red-500">{error}</p>}
     </div>
   );
 }
 
-function CInput(props: React.InputHTMLAttributes<HTMLInputElement> & { label: string; required?: boolean }) {
-  const { label, required, className, ...rest } = props;
+function CInput(props: React.InputHTMLAttributes<HTMLInputElement> & { label: string; required?: boolean; error?: string }) {
+  const { label, required, className, error, ...rest } = props;
   return (
-    <Field label={label} required={required} className={className}>
-      <input className={inputCls} {...rest} />
+    <Field label={label} required={required} className={className} error={error}>
+      <input className={cn(inputCls, error && "border-red-500")} {...rest} />
     </Field>
   );
 }
@@ -104,13 +121,15 @@ function CSelect({
   label,
   options,
   className,
+  required,
   ...props
 }: React.SelectHTMLAttributes<HTMLSelectElement> & {
   label: string;
+  required?: boolean;
   options: { value: string; label: string }[];
 }) {
   return (
-    <Field label={label} className={className}>
+    <Field label={label} required={required} className={className}>
       <select className={inputCls} {...props}>
         {options.map((o) => (
           <option key={o.value} value={o.value}>
@@ -119,6 +138,38 @@ function CSelect({
         ))}
       </select>
     </Field>
+  );
+}
+
+function CollapsibleSection({
+  title,
+  action,
+  defaultOpen = true,
+  children,
+  className,
+}: {
+  title: string;
+  action?: React.ReactNode;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className={cn("rounded-xl border border-border bg-surface/40 p-4 space-y-3", className)}>
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          className="flex items-center gap-1.5 text-sm font-semibold hover:text-brand transition-colors"
+        >
+          <ChevronDown size={14} className={cn("transition-transform text-muted-foreground", !open && "-rotate-90")} />
+          {title}
+        </button>
+        {action}
+      </div>
+      {open && <div className="space-y-3">{children}</div>}
+    </div>
   );
 }
 
@@ -148,20 +199,22 @@ function driverToForm(driver: DriverDetail) {
     birthDate: toDateInput(driver.birthDate),
     inn: driver.inn || "",
     citizenship: driver.citizenship || "Россия",
-    snils: driver.snils || "",
-    rating: driver.rating ?? 4.5,
+    snils: driver.snils ? maskSnils(driver.snils) : "",
+    rating: driver.rating ?? null,
+    licenseCategories: driver.licenseCategories?.length ? driver.licenseCategories : [],
+    experienceYears: driver.drivingExperienceYears != null ? String(driver.drivingExperienceYears) : "",
     phones:
       driver.phones?.length
-        ? driver.phones.map((p) => ({ id: p.id, phone: p.phone, label: p.label || "" }))
-        : [{ phone: driver.phone, label: "" }],
+        ? driver.phones.map((p) => ({ id: p.id, phone: maskPhoneInput(p.phone), label: p.label || "" }))
+        : [{ phone: maskPhoneInput(driver.phone), label: "" }],
     identityDocuments:
       passportDocs.length
         ? passportDocs.map((d) => ({
             id: d.id,
             documentType: d.documentType,
-            series: d.series || "",
-            number: d.number,
-            divisionCode: d.divisionCode || "",
+            series: d.series ? maskPassportSeries(d.series) : "",
+            number: maskPassportNumber(d.number),
+            divisionCode: d.divisionCode ? maskDivisionCode(d.divisionCode) : "",
             issueDate: toDateInput(d.issueDate),
             expiryDate: toDateInput(d.expiryDate),
             issuedBy: d.issuedBy || "",
@@ -169,7 +222,14 @@ function driverToForm(driver: DriverDetail) {
             isPrimary: d.isPrimary,
           }))
         : [emptyIdentityDocument(true)],
-    license: licenseFromDocuments(driver.identityDocuments),
+    license: (() => {
+      const license = licenseFromDocuments(driver.identityDocuments);
+      return {
+        ...license,
+        series: license.series ? maskLicenseSeries(license.series) : "",
+        number: license.number ? maskLicenseNumber(license.number) : "",
+      };
+    })(),
     assignedVehicleId: driver.assignedVehicleId || "",
     status: driver.status || "active",
   };
@@ -183,7 +243,9 @@ const emptyForm = () => ({
   inn: "",
   citizenship: "Россия",
   snils: "",
-  rating: 4.5,
+  rating: null as number | null,
+  licenseCategories: [] as string[],
+  experienceYears: "",
   phones: [{ phone: "", label: "" }] as DriverPhoneInput[],
   identityDocuments: [emptyIdentityDocument(true)] as DriverIdentityDocInput[],
   license: emptyLicenseForm(),
@@ -222,6 +284,45 @@ export function DriverForm({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  const [login, setLogin] = useState({ email: "", password: "" });
+  const [hasLogin, setHasLogin] = useState(false);
+  const [loginMsg, setLoginMsg] = useState<{ text: string; error: boolean } | null>(null);
+  const [savingLogin, setSavingLogin] = useState(false);
+
+  useEffect(() => {
+    if (!resolvedDriverId) return;
+    fetch(`/api/fleet/${resolvedDriverId}/login`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d && typeof d === "object") {
+          setHasLogin(!!d.hasLogin);
+          if (d.email) setLogin((l) => ({ ...l, email: d.email }));
+        }
+      })
+      .catch(() => {});
+  }, [resolvedDriverId]);
+
+  async function saveLogin() {
+    if (!resolvedDriverId) return;
+    setSavingLogin(true);
+    setLoginMsg(null);
+    const res = await fetch(`/api/fleet/${resolvedDriverId}/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: login.email, password: login.password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setLoginMsg({ text: data?.error || "Не удалось сохранить вход", error: true });
+    } else {
+      setHasLogin(true);
+      setLogin((l) => ({ ...l, password: "" }));
+      setLoginMsg({ text: data.created ? "Вход создан" : "Вход обновлён", error: false });
+    }
+    setSavingLogin(false);
+  }
 
   function update<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -229,6 +330,15 @@ export function DriverForm({
 
   function updateLicense(patch: Partial<LicenseFormInput>) {
     update("license", { ...form.license, ...patch });
+  }
+
+  function toggleLicenseCategory(category: string) {
+    setForm((f) => ({
+      ...f,
+      licenseCategories: f.licenseCategories.includes(category)
+        ? f.licenseCategories.filter((c) => c !== category)
+        : [...f.licenseCategories, category],
+    }));
   }
 
   function onAvatarPick(file: File | null) {
@@ -286,8 +396,33 @@ export function DriverForm({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    await save(true);
+  }
+
+  function copyClipboardText() {
+    const truck = trucks.find((t) => t.id === form.assignedVehicleId);
+    const trailer = trailers.find((t) => t.id === trailerId);
+    const text = formatDriverClipboardText({
+      ...form,
+      experienceYears: form.experienceYears,
+      truck,
+      trailer,
+    });
+    void navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  }
+
+  const innDigits = form.inn.replace(/\D/g, "");
+  const innError = innDigits && !isValidPersonInn(innDigits) ? "ИНН физлица — 12 цифр" : undefined;
+
+  async function save(closeAfter: boolean) {
     setError("");
 
+    if (innDigits && !isValidPersonInn(innDigits)) {
+      setError("ИНН должен содержать 12 цифр");
+      return;
+    }
     if (!form.license.number.trim()) {
       setError("Укажите номер водительского удостоверения");
       return;
@@ -310,13 +445,14 @@ export function DriverForm({
       snils: form.snils || null,
       status: form.status,
       rating: form.rating,
+      licenseCategories: form.licenseCategories,
+      drivingExperienceYears: form.experienceYears.trim() ? Number(form.experienceYears) : null,
       phones: form.phones,
       identityDocuments,
       assignedVehicleId: form.assignedVehicleId || null,
     };
 
     try {
-      let savedId = driver?.id;
       if (mode === "create") {
         const res = await fetch("/api/fleet", {
           method: "POST",
@@ -325,7 +461,6 @@ export function DriverForm({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Ошибка сохранения");
-        savedId = data.id;
         if (data.id) await uploadAvatar(data.id);
       } else if (driver?.id) {
         const res = await fetch(`/api/fleet/${driver.id}`, {
@@ -344,15 +479,17 @@ export function DriverForm({
           body: JSON.stringify({ entityType: "vehicle", assignedTrailerId: trailerId }),
         });
       }
-      onSaved();
+      if (closeAfter) {
+        onSaved();
+      } else {
+        setError("");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Ошибка сохранения");
     } finally {
       setSaving(false);
     }
   }
-
-  const section = "rounded-xl border border-border bg-surface/40 p-4 space-y-3";
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4 text-sm max-w-5xl mx-auto">
@@ -379,9 +516,19 @@ export function DriverForm({
           <CInput label="Имя" required value={form.firstName} onChange={(e) => update("firstName", e.target.value)} />
           <CInput label="Отчество" value={form.middleName} onChange={(e) => update("middleName", e.target.value)} />
         </div>
-        <div className="shrink-0 rounded-xl border border-border bg-brand/5 px-3 py-2 text-center">
-          <div className="flex items-center gap-1 text-brand font-semibold">
-            <Star size={14} className="fill-brand" />
+        <div
+          className={cn(
+            "shrink-0 rounded-xl border px-3 py-2 text-center",
+            form.rating == null ? "border-border bg-surface-hover" : "border-brand/20 bg-brand/5"
+          )}
+        >
+          <div
+            className={cn(
+              "flex items-center gap-1 font-semibold",
+              form.rating == null ? "text-muted-foreground" : "text-brand"
+            )}
+          >
+            {form.rating != null && <Star size={14} className="fill-brand" />}
             {formatDriverRating(form.rating)}
           </div>
           <p className="text-[10px] text-muted-foreground mt-0.5">Рейтинг</p>
@@ -390,9 +537,16 @@ export function DriverForm({
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <DateInput label="Дата рождения" value={form.birthDate} onChange={(e) => update("birthDate", e.target.value)} inputClassName="h-9 text-sm" />
-        <CInput label="ИНН" value={form.inn} onChange={(e) => update("inn", e.target.value)} placeholder="12 цифр" />
+        <CInput
+          label="ИНН"
+          value={form.inn}
+          onChange={(e) => update("inn", maskInn(e.target.value))}
+          placeholder="12 цифр"
+          inputMode="numeric"
+          error={innError}
+        />
         <CInput label="Гражданство" value={form.citizenship} onChange={(e) => update("citizenship", e.target.value)} />
-        <CInput label="СНИЛС" value={form.snils} onChange={(e) => update("snils", e.target.value)} placeholder="XXX-XXX-XXX XX" />
+        <CInput label="СНИЛС" value={form.snils} onChange={(e) => update("snils", maskSnils(e.target.value))} placeholder="XXX-XXX-XXX XX" />
       </div>
 
       <CSelect
@@ -403,60 +557,16 @@ export function DriverForm({
         className="max-w-sm"
       />
 
-      <div className={section}>
-        <h3 className="text-sm font-semibold">Водительское удостоверение</h3>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          <CInput label="Страна выдачи" required value={form.license.country} onChange={(e) => updateLicense({ country: e.target.value })} />
-          <CInput label="Серия" value={form.license.series} onChange={(e) => updateLicense({ series: e.target.value })} />
-          <CInput label="Номер" required value={form.license.number} onChange={(e) => updateLicense({ number: e.target.value })} />
-          <DateInput label="Дата выдачи" value={form.license.issueDate} onChange={(e) => updateLicense({ issueDate: e.target.value })} inputClassName="h-9 text-sm" />
-          <DateInput label="Действует до" required value={form.license.expiryDate} onChange={(e) => updateLicense({ expiryDate: e.target.value })} inputClassName="h-9 text-sm" />
-        </div>
-      </div>
-
-      <div className={section}>
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">Телефоны</h3>
-          <button type="button" onClick={addPhone} className="text-xs text-brand hover:underline inline-flex items-center gap-0.5">
-            <Plus size={12} /> добавить
-          </button>
-        </div>
-        {form.phones.map((p, index) => (
-          <div key={index} className="flex gap-2 items-end">
-            <CInput
-              label={index === 0 ? "Номер" : " "}
-              required={index === 0}
-              value={p.phone}
-              onChange={(e) => updatePhone(index, "phone", e.target.value)}
-              placeholder="+7 ..."
-              className="flex-1"
-            />
-            <CInput
-              label="Тип"
-              value={p.label || ""}
-              onChange={(e) => updatePhone(index, "label", e.target.value)}
-              placeholder="осн."
-              className="w-24"
-            />
-            {form.phones.length > 1 && (
-              <button type="button" onClick={() => removePhone(index)} className="h-9 px-2 text-red-500 hover:bg-red-500/10 rounded-lg shrink-0">
-                <Trash2 size={14} />
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
-
-      <div className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">Паспортные данные</h3>
+      <CollapsibleSection
+        title="Паспортные данные"
+        action={
           <button type="button" onClick={addDocument} className="text-xs text-brand hover:underline inline-flex items-center gap-0.5">
             <Plus size={12} /> документ
           </button>
-        </div>
-
+        }
+      >
         {form.identityDocuments.map((doc, index) => (
-          <div key={index} className={section}>
+          <div key={index} className="rounded-xl border border-border bg-surface/60 p-3 space-y-3">
             <div className="flex items-center justify-between gap-1">
               <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 {doc.isPrimary ? "Основной документ" : `Доп. ${index}`}
@@ -482,19 +592,18 @@ export function DriverForm({
                 value={doc.documentType}
                 onChange={(e) => updateDocument(index, { documentType: e.target.value })}
               />
-              <CInput label="Серия" value={doc.series || ""} onChange={(e) => updateDocument(index, { series: e.target.value })} />
-              <CInput label="Номер" required value={doc.number} onChange={(e) => updateDocument(index, { number: e.target.value })} />
+              <CInput label="Серия" value={doc.series || ""} onChange={(e) => updateDocument(index, { series: maskPassportSeries(e.target.value) })} placeholder="00 00" />
+              <CInput label="Номер" required value={doc.number} onChange={(e) => updateDocument(index, { number: maskPassportNumber(e.target.value) })} placeholder="000 000" />
               <CInput
                 label="Код подр."
                 value={doc.divisionCode || ""}
-                onChange={(e) => updateDocument(index, { divisionCode: e.target.value })}
+                onChange={(e) => updateDocument(index, { divisionCode: maskDivisionCode(e.target.value) })}
                 placeholder="000-000"
               />
               <DateInput label="Выдан" value={doc.issueDate || ""} onChange={(e) => updateDocument(index, { issueDate: e.target.value })} inputClassName="h-9 text-sm" />
-              <DateInput label="Действует до" value={doc.expiryDate || ""} onChange={(e) => updateDocument(index, { expiryDate: e.target.value })} inputClassName="h-9 text-sm" />
               <CInput
                 label="Кем выдан"
-                className="col-span-2 sm:col-span-4"
+                className="col-span-2 sm:col-span-3"
                 value={doc.issuedBy || ""}
                 onChange={(e) => updateDocument(index, { issuedBy: e.target.value })}
               />
@@ -507,7 +616,83 @@ export function DriverForm({
             </div>
           </div>
         ))}
-      </div>
+      </CollapsibleSection>
+
+      <CollapsibleSection title="Водительское удостоверение">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          <CInput label="Страна выдачи" required value={form.license.country} onChange={(e) => updateLicense({ country: e.target.value })} />
+          <CInput label="Серия" value={form.license.series} onChange={(e) => updateLicense({ series: maskLicenseSeries(e.target.value) })} placeholder="00 00" />
+          <CInput label="Номер" required value={form.license.number} onChange={(e) => updateLicense({ number: maskLicenseNumber(e.target.value) })} placeholder="000000" />
+          <DateInput label="Дата выдачи" value={form.license.issueDate} onChange={(e) => updateLicense({ issueDate: e.target.value })} inputClassName="h-9 text-sm" />
+          <DateInput label="Действует до" required value={form.license.expiryDate} onChange={(e) => updateLicense({ expiryDate: e.target.value })} inputClassName="h-9 text-sm" />
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div className={cn(fieldWrap, "col-span-2")}>
+            <label className={labelCls}>Категории</label>
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {LICENSE_CATEGORY_OPTIONS.map((cat) => {
+                const active = form.licenseCategories.includes(cat);
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => toggleLicenseCategory(cat)}
+                    className={cn(
+                      "h-7 min-w-[2rem] px-2 rounded-lg border text-xs font-medium transition-colors",
+                      active ? "border-brand bg-brand/10 text-brand" : "border-border text-muted-foreground hover:border-brand/40"
+                    )}
+                  >
+                    {cat}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <CInput
+            label="Стаж вождения, лет"
+            type="number"
+            min={0}
+            max={70}
+            value={form.experienceYears}
+            onChange={(e) => update("experienceYears", e.target.value)}
+            placeholder="напр. 8"
+          />
+        </div>
+      </CollapsibleSection>
+
+      <CollapsibleSection
+        title="Телефоны"
+        action={
+          <button type="button" onClick={addPhone} className="text-xs text-brand hover:underline inline-flex items-center gap-0.5">
+            <Plus size={12} /> добавить
+          </button>
+        }
+      >
+        {form.phones.map((p, index) => (
+          <div key={index} className="flex gap-2 items-end">
+            <CInput
+              label={index === 0 ? "Номер" : " "}
+              required={index === 0}
+              value={p.phone}
+              onChange={(e) => updatePhone(index, "phone", maskPhoneInput(e.target.value))}
+              placeholder="+7 (___) ___-__-__"
+              className="flex-1"
+            />
+            <CInput
+              label="Тип"
+              value={p.label || ""}
+              onChange={(e) => updatePhone(index, "label", e.target.value)}
+              placeholder="осн."
+              className="w-24"
+            />
+            {form.phones.length > 1 && (
+              <button type="button" onClick={() => removePhone(index)} className="h-9 px-2 text-red-500 hover:bg-red-500/10 rounded-lg shrink-0">
+                <Trash2 size={14} />
+              </button>
+            )}
+          </div>
+        ))}
+      </CollapsibleSection>
 
       {(trucks.length > 0 || trailers.length > 0) && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
@@ -537,9 +722,8 @@ export function DriverForm({
       )}
 
       {resolvedDriverId && (
-        <div className={section}>
-          <span className="text-sm font-medium">Сканы документов</span>
-          <label className="text-xs text-muted-foreground block mt-2">
+        <CollapsibleSection title="Сканы документов" defaultOpen={false}>
+          <label className="text-xs text-muted-foreground block">
             Паспорт / права
             <input
               type="file"
@@ -558,7 +742,40 @@ export function DriverForm({
               }}
             />
           </label>
-        </div>
+        </CollapsibleSection>
+      )}
+
+      {resolvedDriverId && (
+        <CollapsibleSection title="Доступ водителя на сайт" defaultOpen={false}>
+          <p className="text-xs text-muted-foreground">
+            Логин (email) и пароль, с которыми водитель войдёт на сайт и увидит свои рейсы.
+            Вход привязывается к телефону водителя — если меняли телефон, сначала сохраните карточку.
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <CInput
+              label="Email (логин)"
+              type="email"
+              value={login.email}
+              onChange={(e) => setLogin({ ...login, email: e.target.value })}
+              placeholder="driver@example.ru"
+            />
+            <CInput
+              label={hasLogin ? "Новый пароль (необязательно)" : "Пароль"}
+              type="text"
+              value={login.password}
+              onChange={(e) => setLogin({ ...login, password: e.target.value })}
+              placeholder={hasLogin ? "оставьте пустым, чтобы не менять" : "минимум 6 символов"}
+            />
+          </div>
+          {loginMsg && (
+            <p className={cn("text-xs", loginMsg.error ? "text-red-500" : "text-emerald-600 dark:text-emerald-400")}>
+              {loginMsg.text}
+            </p>
+          )}
+          <Button type="button" variant="accent" size="sm" onClick={saveLogin} disabled={savingLogin}>
+            {savingLogin ? "..." : hasLogin ? "Обновить вход" : "Создать вход"}
+          </Button>
+        </CollapsibleSection>
       )}
 
       <Button
@@ -566,25 +783,16 @@ export function DriverForm({
         variant="outline"
         size="sm"
         className="gap-1"
-        onClick={() => {
-          const truck = trucks.find((t) => t.id === form.assignedVehicleId);
-          const trailer = trailers.find((t) => t.id === trailerId);
-          const text = formatDriverClipboardText({
-            ...form,
-            truck,
-            trailer,
-          });
-          void navigator.clipboard.writeText(text);
-        }}
+        onClick={copyClipboardText}
       >
-        <Copy size={14} />
-        Скопировать данные
+        {copied ? <Check size={14} /> : <Copy size={14} />}
+        {copied ? "Скопировано" : "Скопировать письменные данные"}
       </Button>
 
       {error && <p className="text-sm text-red-500">{error}</p>}
 
       <div className="flex gap-3 flex-wrap sticky bottom-0 bg-surface/95 py-3 border-t border-border">
-        <Button type="submit" disabled={saving}>
+        <Button type="submit" disabled={saving} className="bg-emerald-500 hover:bg-emerald-600 shadow-emerald-500/20">
           {saving ? "Сохранение..." : submitLabel || (mode === "create" ? "Добавить водителя" : "Сохранить")}
         </Button>
         {onCancel && (

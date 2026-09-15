@@ -1,10 +1,5 @@
-import { CarrierSectionPage } from "@/components/features/carrier-section-page";
+import { FinesPage } from "@/components/features/fines-page";
 
-export default function FinesPage() {
-  return (
-    <CarrierSectionPage
-      title="Штрафы ГИБДД, МАДИ, АМПП и Ространснадзор"
-      description="Учёт штрафов и административных нарушений"
-    />
-  );
+export default function CarrierFinesPage() {
+  return <FinesPage />;
 }

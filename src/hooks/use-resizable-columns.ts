@@ -2,8 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export function useResizableColumns(tableId: string, defaults: Record<string, number>) {
-  const storageKey = `rusinvest-table-cols-${tableId}`;
+export function useResizableColumns(
+  tableId: string,
+  defaults: Record<string, number>,
+  options?: { storageVersion?: number }
+) {
+  // storageVersion позволяет «уронить» сохранённые ширины, когда меняются дефолты колонок.
+  const version = options?.storageVersion ?? 1;
+  const storageKey = `rusinvest-table-cols-${tableId}${version > 1 ? `-v${version}` : ""}`;
 
   const [widths, setWidths] = useState<Record<string, number>>(() => {
     if (typeof window === "undefined") return defaults;

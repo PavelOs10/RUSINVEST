@@ -18,6 +18,8 @@ export type DriverPayload = {
   snils?: string | null;
   status?: string;
   rating?: number | null;
+  licenseCategories?: string[];
+  drivingExperienceYears?: number | null;
   phones: DriverPhoneInput[];
   identityDocuments: DriverIdentityDocInput[];
   assignedVehicleId?: string | null;
@@ -46,8 +48,13 @@ export function buildDriverCoreData(payload: DriverPayload) {
     citizenship: payload.citizenship?.trim() || null,
     snils: payload.snils?.trim() || null,
     licenseNumber,
+    licenseCategories: payload.licenseCategories?.filter(Boolean) || [],
+    drivingExperienceYears:
+      payload.drivingExperienceYears != null && payload.drivingExperienceYears !== ("" as unknown)
+        ? Number(payload.drivingExperienceYears)
+        : null,
     status: (payload.status as import("@prisma/client").DriverStatus) || "active",
-    rating: payload.rating != null ? Number(payload.rating) : 4.5,
+    rating: payload.rating != null ? Number(payload.rating) : null,
     assignedVehicleId: payload.assignedVehicleId || null,
     currentLocation: payload.currentLocation?.trim() || null,
     notes: payload.notes?.trim() || null,

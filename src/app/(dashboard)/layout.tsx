@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { DashboardLayout } from "@/components/layout/dashboard-layout";
@@ -11,8 +12,8 @@ export default async function DashboardRootLayout({
   if (!session) redirect("/login");
 
   return (
-    <DashboardLayout user={session}>
-      {children}
-    </DashboardLayout>
+    <Suspense fallback={null}>
+      <DashboardLayout user={session}>{children}</DashboardLayout>
+    </Suspense>
   );
 }

@@ -12,7 +12,9 @@ export default async function CarrierTripsRoute() {
   const trips = await prisma.trip.findMany({
     where: { carrierCompanyId: session.companyId },
     include: {
-      order: true,
+      order: {
+        include: { shipperCompany: { select: { companyName: true } } },
+      },
       assignedDriver: { select: { fullName: true } },
       assignedVehicle: {
         select: {
@@ -23,7 +25,14 @@ export default async function CarrierTripsRoute() {
         },
       },
       dispatcher: { select: { fullName: true } },
-      financeRecord: true,
+      financeRecord: {
+        select: {
+          paymentStatus: true,
+          clientDueDate: true,
+          revenueAmount: true,
+          payments: { select: { amountKopecks: true } },
+        },
+      },
       invoices: { select: { amount: true, paidAmount: true, status: true } },
     },
     orderBy: { createdAt: "desc" },

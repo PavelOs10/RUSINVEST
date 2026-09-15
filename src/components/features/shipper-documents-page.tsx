@@ -6,11 +6,11 @@ import { useRouter } from "next/navigation";
 import JSZip from "jszip";
 import { Card, Input, Button, Badge } from "@/components/ui";
 import { TableCard } from "@/components/ui/table-card";
-import { DocumentListItem, DocumentReviewButtons } from "@/components/features/document-upload";
+import { DocumentListItem } from "@/components/features/document-upload";
 import { Pagination, paginate } from "@/components/ui/pagination";
 import { VERIFICATION_STATUS_LABELS, DOCUMENT_TYPE_LABELS } from "@/lib/constants";
 import { formatDate } from "@/lib/utils";
-import { Download } from "lucide-react";
+import { Download, Eye } from "lucide-react";
 
 type DocItem = {
   id: string;
@@ -39,10 +39,7 @@ type DocItem = {
 };
 
 const TABS = [
-  { id: "all", label: "Все" },
-  { id: "under_review", label: "На проверке" },
-  { id: "approved", label: "Подтверждены" },
-  { id: "rejected", label: "Отклонены" },
+  { id: "all", label: "Подтверждённые" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -250,7 +247,23 @@ export function ShipperDocumentsPage({ documents }: { documents: DocItem[] }) {
                     </td>
                     <td className="py-3 pr-3">
                       <div className="flex flex-wrap items-center gap-2">
-                        <DocumentReviewButtons id={doc.id} status={doc.verificationStatus} />
+                        <a
+                          href={`/api/documents/${doc.id}?inline=1`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs text-brand hover:underline"
+                          title="Открыть в новой вкладке"
+                        >
+                          <Eye size={14} /> Просмотреть
+                        </a>
+                        <a
+                          href={`/api/documents/${doc.id}?download=1`}
+                          download={doc.fileName}
+                          className="inline-flex items-center gap-1 text-xs text-brand hover:underline"
+                          title="Скачать файл"
+                        >
+                          <Download size={14} /> Скачать
+                        </a>
                         <button
                           type="button"
                           className="text-xs text-brand hover:underline"

@@ -9,15 +9,17 @@ html.light {
   --surface-hover: #f4f7fb;
   --border: #dce3ed;
   --muted-foreground: #5c6b7f;
-  --brand: #a02121;
-  --brand-light: #c03030;
-  --brand-dark: #7a1818;
+  --brand: #8b1e1e;
+  --brand-light: #a83a3a;
+  --brand-dark: #6b1616;
   --nav-bg: #ffffff;
   --nav-text: #0f172a;
-  --nav-muted: #64748b;
-  --nav-active: #a02121;
+  --nav-muted: #333333;
+  --nav-active: #8b1e1e;
+  --nav-active-bg: #fee2e2;
   --accent: #c9920a;
   --accent-hover: #b8840a;
+  --success: #10b981;
   color-scheme: light;
 }
 
@@ -36,8 +38,10 @@ html.dark {
   --nav-text: #f1f5f9;
   --nav-muted: #94a3b8;
   --nav-active: #f06565;
+  --nav-active-bg: color-mix(in srgb, var(--brand) 20%, transparent);
   --accent: #f0b429;
   --accent-hover: #ffc94a;
+  --success: #10b981;
   color-scheme: dark;
 }
 

@@ -2,6 +2,7 @@
 
 import { Badge } from "@/components/ui";
 import { ORDER_STATUS_LABELS, TRIP_STATUS_LABELS, TRIP_EVENT_LABELS } from "@/lib/constants";
+import { ORDER_DISPATCH_PRIORITY_LABELS, ORDER_INTAKE_CHANNEL_LABELS } from "@/lib/order-intake";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
 import { formatVehiclePlate, formatTrailerPlate } from "@/lib/order-options";
 import { useResizableColumns } from "@/hooks/use-resizable-columns";
@@ -24,6 +25,8 @@ export function OrdersTable({
     ratePrice: unknown;
     status: string;
     readyDate: Date | string;
+    intakeChannel?: string | null;
+    dispatchPriority?: string | null;
     shipperCompany?: { companyName: string };
   }>;
   basePath: string;
@@ -31,7 +34,7 @@ export function OrdersTable({
   tableId?: string;
 }) {
   const defaults: Record<string, number> = showShipper
-    ? { orderNumber: 10, route: 22, container: 10, date: 12, rate: 12, shipper: 18, status: 16 }
+    ? { orderNumber: 9, route: 18, container: 8, date: 10, rate: 10, shipper: 14, source: 12, priority: 8, status: 11 }
     : { orderNumber: 12, route: 24, container: 12, date: 14, rate: 14, status: 18 };
   const cols = useResizableColumns(tableId, defaults);
   const { fontSizePx } = useTableFontSize(tableId, 12);
@@ -65,6 +68,12 @@ export function OrdersTable({
             {showShipper && (
               <ResizableTh colKey="shipper" width={w.shipper!} onResizeStart={cols.startResize} className={th}>Заказчик</ResizableTh>
             )}
+            {showShipper && (
+              <ResizableTh colKey="source" width={w.source!} onResizeStart={cols.startResize} className={th}>Источник</ResizableTh>
+            )}
+            {showShipper && (
+              <ResizableTh colKey="priority" width={w.priority!} onResizeStart={cols.startResize} className={th}>Приоритет</ResizableTh>
+            )}
             <ResizableTh colKey="status" width={w.status} onResizeStart={cols.startResize} className={th}>Статус</ResizableTh>
           </tr>
         </thead>
@@ -84,6 +93,20 @@ export function OrdersTable({
               <td className="py-3 pr-4">{formatCurrency(Number(order.ratePrice))}</td>
               {showShipper && (
                 <td className="py-3 pr-4">{order.shipperCompany?.companyName || "—"}</td>
+              )}
+              {showShipper && (
+                <td className="py-3 pr-4">
+                  {ORDER_INTAKE_CHANNEL_LABELS[(order.intakeChannel || "cabinet") as keyof typeof ORDER_INTAKE_CHANNEL_LABELS] ||
+                    order.intakeChannel ||
+                    "—"}
+                </td>
+              )}
+              {showShipper && (
+                <td className="py-3 pr-4">
+                  {ORDER_DISPATCH_PRIORITY_LABELS[(order.dispatchPriority || "normal") as keyof typeof ORDER_DISPATCH_PRIORITY_LABELS] ||
+                    order.dispatchPriority ||
+                    "—"}
+                </td>
               )}
               <td className="py-3">
                 <Badge status={order.status} label={ORDER_STATUS_LABELS[order.status] || order.status} />
@@ -203,17 +226,19 @@ export function TripTimeline({
     createdBy?: { fullName: string };
   }>;
 }) {
-  if (!events.length) {
+  // Геопозиционные пинги не засоряют таймлайн — они видны только на карте.
+  const timelineEvents = events.filter((e) => e.eventType !== "location_update");
+  if (!timelineEvents.length) {
     return <p className="text-sm text-muted-foreground">Событий пока нет</p>;
   }
 
   return (
     <div className="space-y-4">
-      {events.map((event, i) => (
+      {timelineEvents.map((event, i) => (
         <div key={event.id} className="flex gap-4">
           <div className="flex flex-col items-center">
             <div className="h-3 w-3 rounded-full bg-brand ring-4 ring-brand/20" />
-            {i < events.length - 1 && <div className="w-0.5 flex-1 bg-border mt-1" />}
+            {i < timelineEvents.length - 1 && <div className="w-0.5 flex-1 bg-border mt-1" />}
           </div>
           <div className="pb-4">
             <p className="text-sm font-medium text-foreground">

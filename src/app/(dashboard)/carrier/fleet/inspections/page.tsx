@@ -1,5 +1,5 @@
-import { CarrierSectionPage } from "@/components/features/carrier-section-page";
+import { redirect } from "next/navigation";
 
 export default function InspectionsPage() {
-  return <CarrierSectionPage title="Осмотры" description="Учёт осмотров транспортных средств" />;
+  redirect("/carrier/fleet/driver-inspections");
 }

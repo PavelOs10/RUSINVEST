@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Users } from "lucide-react";
 import { Button, Input, Select, Badge, Tabs, Card, EmptyState, LoadingSpinner } from "@/components/ui";
+import { ResizableModal } from "@/components/ui/resizable-modal";
 import { TableCard } from "@/components/ui/table-card";
 import { ResizableTh } from "@/components/ui/resizable-th";
 import { useResizableColumns } from "@/hooks/use-resizable-columns";
@@ -41,7 +42,21 @@ type VehicleModal =
 
 export default function CarrierFleetPage() {
   const router = useRouter();
-  const [tab, setTab] = useState<TabId>("drivers");
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const initialTab: TabId = tabParam === "drivers" ? "drivers" : "fleet";
+  const [tab, setTabState] = useState<TabId>(initialTab);
+
+  useEffect(() => {
+    setTabState(tabParam === "drivers" ? "drivers" : tabParam === "fleet" ? "fleet" : "fleet");
+  }, [tabParam]);
+
+  function setTab(next: TabId) {
+    setTabState(next);
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("tab", next);
+    router.replace(`/carrier/fleet?${params.toString()}`, { scroll: false });
+  }
   const [fleetSubTab, setFleetSubTab] = useState<FleetSubTab>("trucks");
   const [search, setSearch] = useState("");
   const [filterType, setFilterType] = useState("");
@@ -53,6 +68,7 @@ export default function CarrierFleetPage() {
   const [creatingDriver, setCreatingDriver] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [vehicleModal, setVehicleModal] = useState<VehicleModal | null>(null);
+  const [fleetArchive, setFleetArchive] = useState(false);
 
   const driverCols = useResizableColumns("fleet-drivers", {
     fio: 14, vehicle: 10, trailer: 10, passport: 14, phone: 10, license: 12, status: 10, actions: 8,
@@ -92,6 +108,20 @@ export default function CarrierFleetPage() {
   useEffect(() => {
     loadFleet();
   }, []);
+
+  const openedVehicleFromQuery = useRef(false);
+  useEffect(() => {
+    const id = searchParams.get("vehicleId");
+    if (!id || !data?.vehicles.length || openedVehicleFromQuery.current) return;
+    const v = data.vehicles.find((x) => x.id === id);
+    if (!v) return;
+    openedVehicleFromQuery.current = true;
+    setVehicleModal({
+      kind: v.vehicleKind === "trailer" ? "trailer" : "truck",
+      mode: "view",
+      vehicle: v,
+    });
+  }, [data, searchParams]);
 
   async function refresh() {
     await loadFleet();
@@ -188,8 +218,13 @@ export default function CarrierFleetPage() {
     }
     if (tab === "fleet" && fleetSubTab === "trucks" && v.vehicleKind === "trailer") return false;
     if (tab === "fleet" && fleetSubTab === "trailers" && v.vehicleKind !== "trailer") return false;
+    // 4.11 Активные / Архив
+    const isArchived = (v.fleetStatus || "active") !== "active";
+    if (fleetArchive !== isArchived) return false;
     return true;
   };
+  const activeCount = vehicles.filter((v) => (v.fleetStatus || "active") === "active").length;
+  const archivedCount = vehicles.length - activeCount;
 
   const filterDriver = (d: DriverRow) =>
     !q || d.fullName.toLowerCase().includes(q) || d.phone.includes(q);
@@ -234,6 +269,25 @@ export default function CarrierFleetPage() {
           active={fleetSubTab}
           onChange={(id) => { setFleetSubTab(id as FleetSubTab); setFilterType(""); setFilterGroup(""); setFilterStatus(""); }}
         />
+      )}
+
+      {tab === "fleet" && (
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setFleetArchive(false)}
+            className={`rounded-xl px-4 py-1.5 text-sm font-medium transition ${!fleetArchive ? "bg-brand text-white" : "bg-surface border border-border text-muted-foreground hover:text-foreground"}`}
+          >
+            Активные ({activeCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFleetArchive(true)}
+            className={`rounded-xl px-4 py-1.5 text-sm font-medium transition ${fleetArchive ? "bg-brand text-white" : "bg-surface border border-border text-muted-foreground hover:text-foreground"}`}
+          >
+            Архив ({archivedCount})
+          </button>
+        </div>
       )}
 
       {tab === "fleet" && (
@@ -501,41 +555,40 @@ export default function CarrierFleetPage() {
       )}
 
       {creatingDriver && (
-        <div className="fixed inset-0 z-50 flex flex-col bg-surface">
-          <header className="flex items-center justify-between gap-4 border-b border-border px-6 py-4 shrink-0">
-            <h2 className="text-xl font-bold">Добавить водителя</h2>
-            <button type="button" onClick={() => setCreatingDriver(false)} className="text-2xl leading-none px-2 text-muted-foreground hover:text-foreground">×</button>
-          </header>
-          <div className="flex-1 overflow-y-auto px-6 py-4">
-            <DriverForm
-              mode="create"
-              trucks={trucks.map((v) => ({ id: v.id, displayName: v.displayName, truckNumber: v.truckNumber, makeModel: v.makeModel }))}
-              trailers={trailers.map((t) => ({ id: t.id, displayName: t.displayName, truckNumber: t.truckNumber, trailerNumber: t.trailerNumber }))}
-              onSaved={() => { setCreatingDriver(false); refresh(); }}
-              onCancel={() => setCreatingDriver(false)}
-            />
-          </div>
-        </div>
+        <ResizableModal
+          open
+          onClose={() => setCreatingDriver(false)}
+          title="Добавить водителя"
+          storageKey="driver-form"
+        >
+          <DriverForm
+            mode="create"
+            trucks={trucks.map((v) => ({ id: v.id, displayName: v.displayName, truckNumber: v.truckNumber, makeModel: v.makeModel }))}
+            trailers={trailers.map((t) => ({ id: t.id, displayName: t.displayName, truckNumber: t.truckNumber, trailerNumber: t.trailerNumber }))}
+            onSaved={() => { setCreatingDriver(false); refresh(); }}
+            onCancel={() => setCreatingDriver(false)}
+          />
+        </ResizableModal>
       )}
 
       {editingDriver && (
-        <div className="fixed inset-0 z-50 flex flex-col bg-surface">
-          <header className="flex items-center justify-between gap-4 border-b border-border px-6 py-4 shrink-0">
-            <h2 className="text-xl font-bold">Редактирование водителя</h2>
-            <button type="button" onClick={() => setEditingDriver(null)} className="text-2xl leading-none px-2 text-muted-foreground hover:text-foreground">×</button>
-          </header>
-          <div className="flex-1 overflow-y-auto px-6 py-4">
-            <DriverForm
-              mode="edit"
-              driverId={editingDriver.id}
-              driver={editingDriver}
-              trucks={trucks.map((v) => ({ id: v.id, displayName: v.displayName, truckNumber: v.truckNumber, makeModel: v.makeModel }))}
-              trailers={trailers.map((t) => ({ id: t.id, displayName: t.displayName, truckNumber: t.truckNumber, trailerNumber: t.trailerNumber }))}
-              onSaved={() => { setEditingDriver(null); refresh(); }}
-              onCancel={() => setEditingDriver(null)}
-            />
-          </div>
-        </div>
+        <ResizableModal
+          open
+          onClose={() => setEditingDriver(null)}
+          title="Редактирование водителя"
+          subtitle={editingDriver.fullName}
+          storageKey="driver-form"
+        >
+          <DriverForm
+            mode="edit"
+            driverId={editingDriver.id}
+            driver={editingDriver}
+            trucks={trucks.map((v) => ({ id: v.id, displayName: v.displayName, truckNumber: v.truckNumber, makeModel: v.makeModel }))}
+            trailers={trailers.map((t) => ({ id: t.id, displayName: t.displayName, truckNumber: t.truckNumber, trailerNumber: t.trailerNumber }))}
+            onSaved={() => { setEditingDriver(null); refresh(); }}
+            onCancel={() => setEditingDriver(null)}
+          />
+        </ResizableModal>
       )}
 
       {vehicleModal && (

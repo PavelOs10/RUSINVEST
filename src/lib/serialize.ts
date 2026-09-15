@@ -38,12 +38,31 @@ export function toOrderActionProps(order: {
   id: string;
   status: string;
   orderNumber: string;
+  financialAdmission?: string;
+  shipperCompanyId?: string;
+  dispatchPriority?: string | null;
   trips: Array<{ id: string; carrierCompanyId: string | null }>;
+  assignments?: Array<{
+    id: string;
+    status: string;
+    carrierCompanyId: string;
+    confirmationMethod?: string | null;
+    confirmationBasis?: string | null;
+    proposedAt?: Date | string | null;
+    confirmedAt?: Date | string | null;
+    proposedBy?: { fullName: string } | null;
+    confirmedBy?: { fullName: string } | null;
+    carrierCompany?: { companyName: string } | null;
+  }>;
 }) {
   return {
     id: order.id,
     status: order.status,
     orderNumber: order.orderNumber,
+    financialAdmission: order.financialAdmission,
+    shipperCompanyId: order.shipperCompanyId,
+    dispatchPriority: order.dispatchPriority,
     trips: order.trips.map((t) => ({ id: t.id, carrierCompanyId: t.carrierCompanyId })),
+    assignments: order.assignments,
   };
 }

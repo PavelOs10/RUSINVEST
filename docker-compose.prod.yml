@@ -1,3 +1,32 @@
 services:
   postgres:
     ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+  app:
+    ports: !override
+      - "127.0.0.1:3000:3000"
+    environment:
+      DATABASE_URL: postgresql://rusinvest:${POSTGRES_PASSWORD}@postgres:5432/rusinvest?schema=public
+      JWT_SECRET: ${JWT_SECRET}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
+      KONTUR_FOCUS_API_KEY: ${KONTUR_FOCUS_API_KEY}
+      KONTUR_FOCUS_BASE_URL: ${KONTUR_FOCUS_BASE_URL:-https://focus-api.kontur.ru}
+      DADATA_API_KEY: ${DADATA_API_KEY}
+      DADATA_SECRET_KEY: ${DADATA_SECRET_KEY}
+      BITRIX_CALCULATION_WEBHOOK_URL: ${BITRIX_CALCULATION_WEBHOOK_URL:-}
+      YANDEX_JS_API_KEY: ${YANDEX_JS_API_KEY}
+      YANDEX_GEOCODER_KEY: ${YANDEX_GEOCODER_KEY}
+      YANDEX_ROUTER_KEY: ${YANDEX_ROUTER_KEY}
+      YANDEX_LOCATOR_KEY: ${YANDEX_LOCATOR_KEY}
+      SMTP_HOST: ${SMTP_HOST:-smtp.yandex.ru}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_SECURE: ${SMTP_SECURE:-true}
+      SMTP_USER: ${SMTP_USER}
+      SMTP_PASS: ${SMTP_PASS}
+      SMTP_FROM: ${SMTP_FROM}
+      COOKIE_SECURE: "true"
+      RUN_SEED: "false"
+      TRASH_RETENTION_DAYS: ${TRASH_RETENTION_DAYS:-30}
+      TRASH_AUTO_PURGE: ${TRASH_AUTO_PURGE:-1}

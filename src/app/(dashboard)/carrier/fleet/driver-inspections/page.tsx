@@ -1,5 +1,11 @@
-import { CarrierSectionPage } from "@/components/features/carrier-section-page";
+import { Suspense } from "react";
+import { DriverInspectionsPage } from "@/components/features/driver-inspections-page";
+import { LoadingSpinner } from "@/components/ui";
 
-export default function DriverInspectionsPage() {
-  return <CarrierSectionPage title="Осмотры водителей" description="Учёт осмотров водителей перед рейсами" />;
+export default function Page() {
+  return (
+    <Suspense fallback={<LoadingSpinner />}>
+      <DriverInspectionsPage />
+    </Suspense>
+  );
 }

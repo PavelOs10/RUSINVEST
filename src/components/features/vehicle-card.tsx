@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, Plus, Trash2, Truck } from "lucide-react";
 import { Button, Input, Select, Badge, Tabs } from "@/components/ui";
-import { DateInput } from "@/components/ui/date-input";
+import { ResizableModal } from "@/components/ui/resizable-modal";
+import { maskPlateRu, maskTrailerPlateRu, maskStsSeries, maskStsNumber } from "@/lib/formatters";
+import { cn } from "@/lib/utils";
 import {
   FLEET_STATUS_OPTIONS,
   OWNERSHIP_OPTIONS,
@@ -13,17 +15,24 @@ import {
   getFleetStatusLabel,
   type FleetVehicle,
 } from "@/lib/fleet-options";
-import { DOCUMENT_TYPE_LABELS } from "@/lib/constants";
+import { DOCUMENT_TYPE_LABELS, VEHICLE_DOCUMENT_TYPE_OPTIONS, VEHICLE_DOC_TYPES_WITH_EXPIRY } from "@/lib/constants";
+import { DateInput } from "@/components/ui/date-input";
+import { FileDropzone, type DropFile } from "@/components/ui/file-dropzone";
 import {
   FUEL_TYPE_OPTIONS,
   emptyFuelSettings,
   emptyFuelTank,
   emptyFuelNorm,
   parseFuelSettings,
+  formatTankCapacities,
+  tanksRequiredError,
   type VehicleFuelSettings,
   type FuelTank,
   type FuelNorm,
 } from "@/lib/fuel-options";
+import { FuelLevelChart } from "@/components/features/fuel-level-chart";
+import { AxleLayoutEditor } from "@/components/features/axle-layout-editor";
+import { defaultAxleLayout, parseAxleLayout, type AxleLayout } from "@/lib/axle-layout";
 import { Eye } from "lucide-react";
 
 type Doc = {
@@ -31,9 +40,29 @@ type Doc = {
   fileName: string;
   documentType?: string;
   mimeType?: string;
+  expiryDate?: string | null;
 };
 
-type TabId = "info" | "settings" | "fuel" | "files";
+function docExpiryStatus(expiryDate?: string | null): "expired" | "soon" | "ok" | null {
+  if (!expiryDate) return null;
+  const exp = new Date(expiryDate).getTime();
+  if (Number.isNaN(exp)) return null;
+  const now = Date.now();
+  const warnMs = 30 * 24 * 60 * 60 * 1000;
+  if (exp < now) return "expired";
+  if (exp - now <= warnMs) return "soon";
+  return "ok";
+}
+
+function formatDateRu(value?: string | null) {
+  if (!value) return "";
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if (m) return `${m[3]}.${m[2]}.${m[1]}`;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("ru-RU");
+}
+
+type TabId = "info" | "settings" | "fuel" | "files" | "inspections";
 
 const emptyForm = {
   displayName: "",
@@ -42,8 +71,10 @@ const emptyForm = {
   fleetStatus: "active",
   ownershipType: "own",
   vehicleGroup: "",
-  makeModel: "",
+  make: "",
+  model: "",
   vin: "",
+  stsSeries: "",
   stsNumber: "",
   garageNumber: "",
   bodyType: "",
@@ -52,6 +83,7 @@ const emptyForm = {
   counterType: "odometer",
   secondCounterEnabled: false,
   gibddFinesEnabled: false,
+  defaultProblemResponsibleUserId: "",
 };
 
 export function VehicleCard({
@@ -79,9 +111,29 @@ export function VehicleCard({
     vehicle?.id && vehicle.avatarPath ? `/api/fleet/vehicle-avatar?vehicleId=${vehicle.id}` : null
   );
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
-  const [fuelSettings, setFuelSettings] = useState<VehicleFuelSettings>(emptyFuelSettings());
+  const [fuelSettings, setFuelSettings] = useState<VehicleFuelSettings>(emptyFuelSettings({ withTank: true }));
+  const [axleLayout, setAxleLayout] = useState<AxleLayout>(() => defaultAxleLayout(vehicleKind));
+  const [saveError, setSaveError] = useState("");
+  const [staff, setStaff] = useState<Array<{ id: string; fullName: string }>>([]);
+  const [inspections, setInspections] = useState<Array<{ id: string; performedAt: string; resultLabel: string; result: string; typeLabel: string; driver?: { fullName: string } | null }>>([]);
   const avatarRef = useRef<HTMLInputElement>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploadDocType, setUploadDocType] = useState<string>(VEHICLE_DOCUMENT_TYPE_OPTIONS[0].value);
+  const [pendingDocs, setPendingDocs] = useState<DropFile[]>([]);
+  const [uploadExpiryDate, setUploadExpiryDate] = useState("");
+  const [fuelChart, setFuelChart] = useState<{
+    chart: Array<{ t: string; level: number; source: string }>;
+    chartEvents: Array<{ id: string; t: string; kind: string; volume: number; level: number | null; status: string }>;
+    levelLiters: number | null;
+    levelSource: string | null;
+    calculatedLevel: number | null;
+    staleDutHours: number | null;
+    lastDutAt: string | null;
+    tanksLabel: string | null;
+    odometerKm: number | null;
+    odometerSource: string | null;
+    odometerUpdatedAt: string | null;
+    periodKm: number | null;
+  } | null>(null);
 
   const readOnly = mode === "view" && !editMode;
   const isTrailer = vehicleKind === "trailer";
@@ -99,20 +151,26 @@ export function VehicleCard({
       });
       setSavedVehicleId(null);
       setAvatarPreview(null);
-      setFuelSettings(emptyFuelSettings());
+      setFuelSettings(emptyFuelSettings({ withTank: !isTrailer }));
+      setAxleLayout(defaultAxleLayout(vehicleKind));
+      setSaveError("");
       return;
     }
     setSavedVehicleId(vehicle.id);
     setForm({
       displayName: vehicle.displayName || "",
       manufactureYear: vehicle.manufactureYear ? String(vehicle.manufactureYear) : "",
-      truckNumber: vehicle.truckNumber || "",
+      truckNumber: vehicle.truckNumber
+        ? (isTrailer ? maskTrailerPlateRu : maskPlateRu)(vehicle.truckNumber)
+        : "",
       fleetStatus: vehicle.fleetStatus || "active",
       ownershipType: vehicle.ownershipType || "own",
       vehicleGroup: vehicle.vehicleGroup || "",
-      makeModel: vehicle.makeModel || "",
+      make: vehicle.make || (vehicle.makeModel ? vehicle.makeModel.split(" ")[0] : ""),
+      model: vehicle.model || (vehicle.makeModel ? vehicle.makeModel.split(" ").slice(1).join(" ") : ""),
       vin: vehicle.vin || "",
-      stsNumber: vehicle.stsNumber || "",
+      stsSeries: vehicle.stsSeries ? maskStsSeries(vehicle.stsSeries) : "",
+      stsNumber: vehicle.stsNumber ? maskStsNumber(vehicle.stsNumber) : "",
       garageNumber: vehicle.garageNumber || "",
       bodyType: vehicle.bodyType || (isTrailer ? "semi_trailer" : "cargo"),
       assignedTrailerId: vehicle.assignedTrailerId || "",
@@ -120,10 +178,20 @@ export function VehicleCard({
       counterType: vehicle.counterType || "odometer",
       secondCounterEnabled: !!vehicle.secondCounterEnabled,
       gibddFinesEnabled: !!vehicle.gibddFinesEnabled,
+      defaultProblemResponsibleUserId: vehicle.defaultProblemResponsibleUserId || "",
     });
     setAvatarPreview(vehicle.avatarPath ? `/api/fleet/vehicle-avatar?vehicleId=${vehicle.id}` : null);
     setFuelSettings(parseFuelSettings(vehicle.fuelSettings));
+    setAxleLayout(parseAxleLayout(vehicle.axleLayout, vehicleKind));
+    setSaveError("");
   }, [vehicle, isTrailer]);
+
+  useEffect(() => {
+    fetch("/api/users")
+      .then((r) => r.json())
+      .then((d) => setStaff(Array.isArray(d) ? d : []))
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     if (!savedVehicleId) return;
@@ -131,6 +199,39 @@ export function VehicleCard({
       .then((r) => r.json())
       .then((d) => setDocs(Array.isArray(d) ? d : []));
   }, [savedVehicleId]);
+
+  useEffect(() => {
+    if (!savedVehicleId || activeTab !== "fuel" || isTrailer) return;
+    fetch(`/api/fuel-refuels/vehicle/${savedVehicleId}`)
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.context) {
+          setFuelChart({
+            chart: j.context.chart || [],
+            chartEvents: j.context.chartEvents || [],
+            levelLiters: j.context.levelLiters,
+            levelSource: j.context.levelSource,
+            calculatedLevel: j.context.calculatedLevel,
+            staleDutHours: j.context.staleDutHours,
+            lastDutAt: j.context.lastDutAt,
+            tanksLabel: j.context.tanksLabel,
+            odometerKm: j.context.vehicle?.odometerKm ?? null,
+            odometerSource: j.context.vehicle?.odometerSource ?? null,
+            odometerUpdatedAt: j.context.vehicle?.odometerUpdatedAt ?? null,
+            periodKm: j.context.periodKm ?? null,
+          });
+        }
+      })
+      .catch(() => undefined);
+  }, [savedVehicleId, activeTab, isTrailer]);
+
+  useEffect(() => {
+    if (!savedVehicleId || activeTab !== "inspections") return;
+    fetch(`/api/driver-inspections?vehicleId=${savedVehicleId}`)
+      .then((r) => r.json())
+      .then((j) => setInspections(j.inspections || []))
+      .catch(() => undefined);
+  }, [savedVehicleId, activeTab]);
 
   function update(field: string, value: string | boolean) {
     setForm((f) => ({ ...f, [field]: value }));
@@ -146,7 +247,15 @@ export function VehicleCard({
     setAvatarFile(null);
   }
 
-  async function uploadDoc(file: File, documentType = "additional_charge_doc") {
+  async function deleteDoc(docId: string) {
+    if (!confirm("Удалить файл?")) return;
+    const res = await fetch(`/api/documents/${docId}`, { method: "DELETE" });
+    if (res.ok) {
+      setDocs((list) => list.filter((d) => d.id !== docId));
+    }
+  }
+
+  async function uploadDoc(file: File, documentType = "additional_charge_doc", expiryDate = "") {
     const id = savedVehicleId;
     if (!id) return;
     const fd = new FormData();
@@ -154,15 +263,25 @@ export function VehicleCard({
     fd.append("entityType", "vehicle");
     fd.append("entityId", id);
     fd.append("documentType", documentType);
+    if (expiryDate) fd.append("expiryDate", expiryDate);
     const res = await fetch("/api/documents", { method: "POST", body: fd });
     if (res.ok) {
       const list = await fetch(`/api/documents?entityType=vehicle&entityId=${id}`).then((r) => r.json());
       setDocs(Array.isArray(list) ? list : []);
+      setUploadExpiryDate("");
     }
   }
 
   async function save() {
     setSaving(true);
+    setSaveError("");
+    const tankError = tanksRequiredError(vehicleKind, fuelSettings);
+    if (tankError) {
+      setSaveError(tankError);
+      setActiveTab("fuel");
+      setSaving(false);
+      return;
+    }
     const payload = {
       entityType: "vehicle",
       vehicleKind,
@@ -173,8 +292,11 @@ export function VehicleCard({
       fleetStatus: form.fleetStatus,
       ownershipType: form.ownershipType,
       vehicleGroup: form.vehicleGroup || null,
-      makeModel: form.makeModel || null,
+      make: form.make || null,
+      model: form.model || null,
+      makeModel: [form.make, form.model].filter(Boolean).join(" ") || null,
       vin: form.vin || null,
+      stsSeries: form.stsSeries || null,
       stsNumber: form.stsNumber || null,
       garageNumber: form.garageNumber || null,
       bodyType: form.bodyType || null,
@@ -184,7 +306,11 @@ export function VehicleCard({
       secondCounterEnabled: form.secondCounterEnabled,
       gibddFinesEnabled: form.gibddFinesEnabled,
       fuelSettings,
+      axleLayout,
       vehicleType: isTrailer ? "universal" : "container_truck",
+      defaultProblemResponsibleUserId: form.defaultProblemResponsibleUserId || null,
+      defaultProblemResponsibleName:
+        staff.find((s) => s.id === form.defaultProblemResponsibleUserId)?.fullName || null,
     };
 
     const res = await fetch(
@@ -196,9 +322,45 @@ export function VehicleCard({
       }
     );
     const saved = await res.json();
-    if (res.ok && saved?.id) {
+    if (!res.ok) {
+      setSaveError(saved?.error || "Не удалось сохранить карточку ТС");
+      if (String(saved?.error || "").toLowerCase().includes("бак")) setActiveTab("fuel");
+      setSaving(false);
+      return;
+    }
+    if (saved?.id) {
       setSavedVehicleId(saved.id);
       await uploadAvatar(saved.id);
+      if (mode === "create" && !isTrailer) {
+        try {
+          const tRes = await fetch("/api/service-reminders/templates");
+          const tJson = await tRes.json();
+          const make = (form.make || "").toLowerCase();
+          const model = (form.model || form.displayName || "").toLowerCase();
+          const offered = ((tJson.templates || []) as Array<{ id: string; name: string; make?: string | null; model?: string | null }>).filter((t) => {
+            const makeHit = t.make && make && t.make.toLowerCase() === make;
+            const modelHit =
+              t.model && model && model.includes(t.model.toLowerCase());
+            return Boolean(makeHit || modelHit);
+          });
+          if (offered.length) {
+            const names = offered.map((t) => t.name).join(", ");
+            if (window.confirm(`Для этой модели есть регламент (${names}). Применить к новому ТС? История ТО не создаётся — только правила.`)) {
+              await fetch("/api/service-reminders/templates", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  action: "apply",
+                  templateId: offered[0].id,
+                  vehicleIds: [saved.id],
+                }),
+              });
+            }
+          }
+        } catch {
+          /* шаблон необязателен */
+        }
+      }
       onSaved();
     }
     setSaving(false);
@@ -243,8 +405,39 @@ export function VehicleCard({
         </div>
       </div>
 
+      {vehicle?.lastInspection && (
+        <a
+          href={`/carrier/fleet/driver-inspections?vehicleId=${vehicle.id}`}
+          className={cn(
+            "block rounded-xl border px-3 py-2 text-sm",
+            vehicle.lastInspection.warning ? "border-amber-200 bg-amber-50 text-amber-900" : "border-emerald-200 bg-emerald-50 text-emerald-900"
+          )}
+        >
+          <span className="font-medium">Последний осмотр: </span>
+          {vehicle.lastInspection.lastInspectionAt
+            ? new Date(vehicle.lastInspection.lastInspectionAt).toLocaleString("ru-RU")
+            : "нет данных"}
+          {vehicle.lastInspection.lastInspectionResult === "ok"
+            ? " · без замечаний"
+            : vehicle.lastInspection.lastInspectionResult === "critical"
+              ? " · критический"
+              : vehicle.lastInspection.lastInspectionResult === "remarks"
+                ? " · с замечанием"
+                : vehicle.lastInspection.warning
+                  ? " · требуется осмотр"
+                  : ""}
+        </a>
+      )}
+
       <div className="grid gap-4 sm:grid-cols-2">
-        <Input label={isTrailer ? "Госномер прицепа *" : "Госномер *"} value={form.truckNumber} onChange={(e) => update("truckNumber", e.target.value)} required disabled={readOnly} />
+        <Input
+          label={isTrailer ? "Госномер прицепа *" : "Госномер *"}
+          value={form.truckNumber}
+          onChange={(e) => update("truckNumber", (isTrailer ? maskTrailerPlateRu : maskPlateRu)(e.target.value))}
+          placeholder={isTrailer ? "АА 0000 00" : "А 000 АА 00"}
+          required
+          disabled={readOnly}
+        />
         <Select
           label="Тип"
           options={bodyTypes.map((o) => ({ value: o.value, label: o.label }))}
@@ -272,13 +465,18 @@ export function VehicleCard({
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Input label="Группа" value={form.vehicleGroup} onChange={(e) => update("vehicleGroup", e.target.value)} disabled={readOnly} />
-        <Input label="Марка/модель" value={form.makeModel} onChange={(e) => update("makeModel", e.target.value)} disabled={readOnly} />
+        <Input label="Марка" value={form.make} onChange={(e) => update("make", e.target.value)} disabled={readOnly} placeholder="напр. Volvo" />
+        <Input label="Модель" value={form.model} onChange={(e) => update("model", e.target.value)} disabled={readOnly} placeholder="напр. FH" />
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
+        <Input label="Группа" value={form.vehicleGroup} onChange={(e) => update("vehicleGroup", e.target.value)} disabled={readOnly} />
         <Input label="VIN" value={form.vin} onChange={(e) => update("vin", e.target.value)} disabled={readOnly} />
-        <Input label="СТС (номер)" value={form.stsNumber} onChange={(e) => update("stsNumber", e.target.value)} disabled={readOnly} />
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Input label="СТС — серия" value={form.stsSeries} onChange={(e) => update("stsSeries", maskStsSeries(e.target.value))} disabled={readOnly} placeholder="00 АА" />
+        <Input label="СТС — номер" value={form.stsNumber} onChange={(e) => update("stsNumber", maskStsNumber(e.target.value))} disabled={readOnly} placeholder="000000" />
       </div>
 
       <Input label="Гаражный номер" value={form.garageNumber} onChange={(e) => update("garageNumber", e.target.value)} disabled={readOnly} />
@@ -349,6 +547,22 @@ export function VehicleCard({
         onChange={(e) => update("odometerKm", e.target.value)}
         disabled={readOnly}
       />
+
+      {!isTrailer && (
+        <Select
+          label="Ответственный по проблемам ТС (по умолчанию)"
+          options={[{ value: "", label: "Не задан — назначать владельца компании" }, ...staff.map((s) => ({ value: s.id, label: s.fullName }))]}
+          value={form.defaultProblemResponsibleUserId}
+          onChange={(e) => update("defaultProblemResponsibleUserId", e.target.value)}
+          disabled={readOnly}
+        />
+      )}
+      <AxleLayoutEditor
+        kind={isTrailer ? "trailer" : "truck"}
+        value={axleLayout}
+        readOnly={readOnly}
+        onChange={setAxleLayout}
+      />
     </div>
   );
 
@@ -377,9 +591,49 @@ export function VehicleCard({
 
   const fuelTab = (
     <div className="space-y-8 max-w-3xl">
+      {savedVehicleId && (
+        <section>
+          <h3 className="text-sm font-semibold mb-2">График уровня топлива</h3>
+          <div className="mb-2 space-y-1 text-xs text-muted-foreground">
+            {fuelChart?.levelLiters != null && fuelChart.levelSource && fuelChart.levelSource !== "calculated" ? (
+              <p>
+                Уровень {Math.round(fuelChart.levelLiters)} л · {fuelChart.levelSource === "dut" ? "ДУТ" : fuelChart.levelSource === "can" ? "CAN" : fuelChart.levelSource}
+                {fuelChart.lastDutAt
+                  ? ` · ${new Date(fuelChart.lastDutAt).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`
+                  : ""}
+              </p>
+            ) : fuelChart?.calculatedLevel != null ? (
+              <p>Остаток ~{Math.round(fuelChart.calculatedLevel)} л · расчётный</p>
+            ) : null}
+            {fuelChart?.odometerKm != null && (
+              <p>
+                Последний одометр: {Math.round(fuelChart.odometerKm).toLocaleString("ru-RU")} км
+                {fuelChart.odometerSource === "glonass"
+                  ? " · ГЛОНАСС"
+                  : fuelChart.odometerSource === "manual"
+                    ? " · вручную"
+                    : fuelChart.odometerSource
+                      ? ` · ${fuelChart.odometerSource}`
+                      : ""}
+                {fuelChart.odometerUpdatedAt
+                  ? ` · ${new Date(fuelChart.odometerUpdatedAt).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`
+                  : ""}
+              </p>
+            )}
+            {fuelChart?.periodKm != null && <p>Пробег за период: {fuelChart.periodKm.toLocaleString("ru-RU")} км</p>}
+            {(fuelChart?.tanksLabel || formatTankCapacities(fuelSettings)) && (
+              <p>Баки: {fuelChart?.tanksLabel || formatTankCapacities(fuelSettings)}</p>
+            )}
+            {fuelChart?.staleDutHours != null && (
+              <p className="text-amber-700">ДУТ: данные не поступают {fuelChart.staleDutHours} ч.</p>
+            )}
+          </div>
+          <FuelLevelChart points={fuelChart?.chart || []} events={fuelChart?.chartEvents || []} />
+        </section>
+      )}
       <section>
         <div className="flex items-center justify-between gap-3 mb-3">
-          <h3 className="text-sm font-semibold">Топливные баки</h3>
+          <h3 className="text-sm font-semibold">Топливные баки{!isTrailer && <span className="text-red-500"> *</span>}</h3>
           {!readOnly && (
             <Button
               type="button"
@@ -419,7 +673,13 @@ export function VehicleCard({
             </div>
           ))}
           {!fuelSettings.tanks.length && (
-            <p className="text-sm text-muted-foreground">Баки не добавлены</p>
+            isTrailer ? (
+              <p className="text-sm text-muted-foreground">Баки не добавлены</p>
+            ) : (
+              <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200">
+                Баки не добавлены. Без объёма бака карточку тягача сохранить нельзя — это основной параметр контроля топлива.
+              </p>
+            )
           )}
         </div>
       </section>
@@ -550,90 +810,144 @@ export function VehicleCard({
   const filesTab = (
     <div className="space-y-4">
       {!readOnly && savedVehicleId && (
-        <>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) void uploadDoc(file);
-              e.target.value = "";
-            }}
+        <div className="space-y-3 rounded-xl border border-border bg-surface/40 p-3">
+          <Select
+            label="Тип документа"
+            options={VEHICLE_DOCUMENT_TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+            value={uploadDocType}
+            onChange={(e) => setUploadDocType(e.target.value)}
+            className="!w-48"
           />
-          <Button type="button" variant="secondary" onClick={() => fileRef.current?.click()}>
-            <Plus size={16} className="mr-1" /> Добавить файл
+          {VEHICLE_DOC_TYPES_WITH_EXPIRY.has(uploadDocType) && (
+            <DateInput
+              label="Действует до"
+              value={uploadExpiryDate}
+              onChange={(e) => setUploadExpiryDate(e.target.value)}
+              className="!w-40"
+              inputClassName="h-[42px]"
+            />
+          )}
+          <FileDropzone
+            files={pendingDocs}
+            onChange={setPendingDocs}
+            accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
+            label="Перетащите файлы или нажмите, чтобы выбрать"
+          />
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={!pendingDocs.length}
+            onClick={async () => {
+              const ordered = [...pendingDocs].sort((a, b) => Number(Boolean(b.isCover)) - Number(Boolean(a.isCover)));
+              for (const f of ordered) {
+                if (f.file) await uploadDoc(f.file, uploadDocType, uploadExpiryDate);
+              }
+              setPendingDocs([]);
+            }}
+          >
+            <Plus size={16} className="mr-1" /> Загрузить файлы
           </Button>
-        </>
+        </div>
       )}
       {!savedVehicleId && mode === "create" && (
         <p className="text-sm text-muted-foreground">Сохраните карточку, чтобы загружать файлы</p>
       )}
       <ul className="space-y-2">
-        {docs.map((d) => (
-          <li key={d.id} className="flex items-center justify-between gap-3 rounded-xl border border-border px-4 py-3 text-sm">
-            <div className="min-w-0">
-              <p className="font-medium truncate">{d.fileName}</p>
-              <p className="text-xs text-muted-foreground">
-                {DOCUMENT_TYPE_LABELS[d.documentType || ""] || d.documentType || "Файл"}
-              </p>
-            </div>
-            <div className="flex gap-2 shrink-0">
-              <a
-                href={`/api/documents/${d.id}?inline=1`}
-                target="_blank"
-                rel="noreferrer"
-                className="p-2 rounded-lg text-brand hover:bg-brand/10"
-                title="Просмотр"
-              >
-                <Eye size={16} />
-              </a>
-              <a href={`/api/documents/${d.id}?download=1`} download={d.fileName} className="text-brand text-xs hover:underline">
-                Скачать
-              </a>
-            </div>
-          </li>
-        ))}
+        {docs.map((d) => {
+          const expiryStatus = docExpiryStatus(d.expiryDate);
+          return (
+            <li key={d.id} className="flex items-center justify-between gap-3 rounded-xl border border-border px-4 py-3 text-sm">
+              <div className="min-w-0">
+                <p className="font-medium truncate">{d.fileName}</p>
+                <p className="text-xs text-muted-foreground flex items-center gap-1.5 flex-wrap">
+                  <span>{DOCUMENT_TYPE_LABELS[d.documentType || ""] || d.documentType || "Файл"}</span>
+                  {d.expiryDate && (
+                    <span
+                      className={cn(
+                        "rounded-full px-1.5 py-0.5 text-[10px] font-medium",
+                        expiryStatus === "expired" && "bg-red-50 text-red-700 dark:bg-red-500/20 dark:text-red-300",
+                        expiryStatus === "soon" && "bg-amber-50 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300",
+                        expiryStatus === "ok" && "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"
+                      )}
+                    >
+                      до {formatDateRu(d.expiryDate)}
+                    </span>
+                  )}
+                </p>
+              </div>
+              <div className="flex gap-2 shrink-0">
+                <a
+                  href={`/api/documents/${d.id}?inline=1`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="p-2 rounded-lg text-brand hover:bg-brand/10"
+                  title="Просмотр"
+                >
+                  <Eye size={16} />
+                </a>
+                <a href={`/api/documents/${d.id}?download=1`} download={d.fileName} className="text-brand text-xs hover:underline">
+                  Скачать
+                </a>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => deleteDoc(d.id)}
+                    className="p-2 rounded-lg text-red-500 hover:bg-red-500/10"
+                    title="Удалить файл"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                )}
+              </div>
+            </li>
+          );
+        })}
         {!docs.length && savedVehicleId && <li className="text-muted-foreground text-sm">Файлы не загружены</li>}
       </ul>
     </div>
   );
 
+  const inspectionsTab = (
+    <div className="space-y-3 text-sm">
+      <a className="text-brand hover:underline" href={`/carrier/fleet/driver-inspections?vehicleId=${savedVehicleId || vehicle?.id || ""}`}>
+        Открыть все осмотры ТС
+      </a>
+      {inspections.length === 0 ? (
+        <p className="text-muted-foreground">Осмотров пока нет</p>
+      ) : (
+        <ul className="space-y-2">
+          {inspections.slice(0, 20).map((i) => (
+            <li key={i.id}>
+              <a
+                href={`/carrier/fleet/driver-inspections?id=${i.id}&vehicleId=${savedVehicleId || ""}`}
+                className="block rounded-xl border border-border px-3 py-2 hover:border-brand/40"
+              >
+                <div className="font-medium">{i.typeLabel} · {i.resultLabel}</div>
+                <div className="text-xs text-muted-foreground">
+                  {new Date(i.performedAt).toLocaleString("ru-RU")}
+                  {i.driver?.fullName ? ` · ${i.driver.fullName}` : ""}
+                </div>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-surface" onClick={onClose}>
-      <div className="flex flex-col h-full" onClick={(e) => e.stopPropagation()}>
-        <header className="flex items-center justify-between gap-4 border-b border-border px-6 py-4 shrink-0">
-          <div>
-            <h2 className="text-xl font-bold">{title}</h2>
-            {vehicle && (
-              <Badge status={vehicle.fleetStatus || "active"} label={getFleetStatusLabel(vehicle.fleetStatus)} />
-            )}
-          </div>
-          <button type="button" onClick={onClose} className="text-muted-foreground hover:text-foreground text-2xl leading-none px-2">×</button>
-        </header>
-
-        <div className="px-6 pt-4 shrink-0">
-          <Tabs
-            tabs={[
-              { id: "info", label: "Информация" },
-              { id: "settings", label: "Настройки" },
-              { id: "fuel", label: "Топливо" },
-              { id: "files", label: "Файлы" },
-            ]}
-            active={activeTab}
-            onChange={(id) => setActiveTab(id as TabId)}
-          />
-        </div>
-
-        <div className="flex-1 overflow-y-auto px-6 py-4">
-          {activeTab === "info" && infoTab}
-          {activeTab === "settings" && settingsTab}
-          {activeTab === "fuel" && fuelTab}
-          {activeTab === "files" && filesTab}
-        </div>
-
-        <footer className="flex gap-3 flex-wrap border-t border-border px-6 py-4 shrink-0">
+    <ResizableModal
+      open
+      onClose={onClose}
+      title={title}
+      storageKey={`vehicle-card-${vehicleKind}`}
+      headerAccent={
+        vehicle ? (
+          <Badge status={vehicle.fleetStatus || "active"} label={getFleetStatusLabel(vehicle.fleetStatus)} />
+        ) : undefined
+      }
+      footer={
+        <>
           {readOnly && (
             <Button variant="accent" onClick={() => setEditMode(true)}>Редактировать</Button>
           )}
@@ -643,8 +957,30 @@ export function VehicleCard({
             </Button>
           )}
           <Button variant="secondary" onClick={onClose}>{readOnly ? "Закрыть" : "Отмена"}</Button>
-        </footer>
+        </>
+      }
+    >
+      <div className="mb-4">
+        <Tabs
+          tabs={[
+            { id: "info", label: "Информация" },
+            { id: "settings", label: "Настройки" },
+            { id: "fuel", label: "Топливо" },
+            { id: "files", label: "Файлы" },
+            { id: "inspections", label: "Осмотры" },
+          ]}
+          active={activeTab}
+          onChange={(id) => setActiveTab(id as TabId)}
+        />
       </div>
-    </div>
+      {saveError && (
+        <p className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{saveError}</p>
+      )}
+      {activeTab === "info" && infoTab}
+      {activeTab === "settings" && settingsTab}
+      {activeTab === "fuel" && fuelTab}
+      {activeTab === "files" && filesTab}
+      {activeTab === "inspections" && inspectionsTab}
+    </ResizableModal>
   );
 }

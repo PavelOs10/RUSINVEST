@@ -35,9 +35,9 @@ export type VehicleFuelSettings = {
   };
 };
 
-export function emptyFuelSettings(): VehicleFuelSettings {
+export function emptyFuelSettings(opts?: { withTank?: boolean }): VehicleFuelSettings {
   return {
-    tanks: [],
+    tanks: opts?.withTank ? [emptyFuelTank()] : [],
     norms: [],
     dutTolerance: {
       litersEnabled: false,
@@ -46,6 +46,17 @@ export function emptyFuelSettings(): VehicleFuelSettings {
       percent: "",
     },
   };
+}
+
+/** Тягач нельзя сохранить без хотя бы одного бака с объёмом. */
+export function hasRequiredTanks(settings: VehicleFuelSettings): boolean {
+  return tankVolumes(settings).length > 0;
+}
+
+export function tanksRequiredError(kind?: string | null, settings?: unknown): string | null {
+  if (kind === "trailer") return null;
+  if (hasRequiredTanks(parseFuelSettings(settings))) return null;
+  return "Укажите хотя бы один топливный бак с объёмом — без баков карточку ТС сохранить нельзя";
 }
 
 function newId() {
@@ -60,6 +71,46 @@ export function emptyFuelTank(): FuelTank {
 
 export function emptyFuelNorm(): FuelNorm {
   return { id: newId(), fuelType: "diesel", litersPer100km: "" };
+}
+
+export function tankVolumes(settings: VehicleFuelSettings): number[] {
+  return settings.tanks
+    .map((t) => Number(String(t.volumeLiters).replace(",", ".")))
+    .filter((n) => Number.isFinite(n) && n > 0);
+}
+
+export function totalTankCapacity(settings: VehicleFuelSettings): number | null {
+  const vols = tankVolumes(settings);
+  if (!vols.length) return null;
+  return vols.reduce((s, n) => s + n, 0);
+}
+
+export function formatTankCapacities(settings: VehicleFuelSettings): string | null {
+  const vols = tankVolumes(settings);
+  if (!vols.length) return null;
+  return vols.map((v) => `${Math.round(v)}`).join(" + ") + " л";
+}
+
+export function dieselNormLPer100(settings: VehicleFuelSettings): number | null {
+  const diesel = settings.norms.find((n) => n.fuelType === "diesel" || n.fuelType === "ДТ");
+  const pick = diesel || settings.norms[0];
+  if (!pick) return null;
+  const n = Number(String(pick.litersPer100km).replace(",", "."));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+export function dutToleranceLiters(settings: VehicleFuelSettings, volumeLiters: number): number {
+  const parts: number[] = [];
+  if (settings.dutTolerance.litersEnabled) {
+    const n = Number(String(settings.dutTolerance.liters).replace(",", "."));
+    if (Number.isFinite(n) && n > 0) parts.push(n);
+  }
+  if (settings.dutTolerance.percentEnabled) {
+    const p = Number(String(settings.dutTolerance.percent).replace(",", "."));
+    if (Number.isFinite(p) && p > 0) parts.push((Math.abs(volumeLiters) * p) / 100);
+  }
+  if (!parts.length) return Math.max(15, Math.abs(volumeLiters) * 0.08);
+  return Math.max(...parts);
 }
 
 export function parseFuelSettings(raw: unknown): VehicleFuelSettings {

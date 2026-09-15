@@ -1,5 +1,11 @@
-import { CarrierSectionPage } from "@/components/features/carrier-section-page";
+import { Suspense } from "react";
+import { AccidentsPage } from "@/components/features/accidents-page";
+import { LoadingSpinner } from "@/components/ui";
 
-export default function AccidentsPage() {
-  return <CarrierSectionPage title="ДТП и страховые случаи" description="Регистрация ДТП и страховых случаев" />;
+export default function Page() {
+  return (
+    <Suspense fallback={<LoadingSpinner />}>
+      <AccidentsPage />
+    </Suspense>
+  );
 }

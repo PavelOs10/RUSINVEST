@@ -10,6 +10,7 @@ export function CityAutocomplete({
   onAddressSuggest,
   placeholder,
   required,
+  optional,
   className,
 }: {
   label?: string;
@@ -18,6 +19,7 @@ export function CityAutocomplete({
   onAddressSuggest?: (address: string) => void;
   placeholder?: string;
   required?: boolean;
+  optional?: boolean;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -47,7 +49,12 @@ export function CityAutocomplete({
 
   return (
     <div ref={wrapRef} className={cn("relative space-y-1.5", className)}>
-      {label && <label className="text-sm font-medium text-foreground/80">{label}</label>}
+      {label && (
+        <label className="text-sm font-medium text-foreground/80">
+          {label}
+          {optional ? <span className="ml-1.5 font-normal text-muted-foreground">необязательно</span> : null}
+        </label>
+      )}
       <input
         type="text"
         value={value}

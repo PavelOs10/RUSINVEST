@@ -1,19 +1,20 @@
 import { NextRequest } from "next/server";
-import { OrderStatus, UserRole, OrderDirection, CustomsRegime, VatMode, PickupType, ContainerType, Prisma } from "@prisma/client";
+import { OrderStatus, UserRole, Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { apiSuccess, handleApiError } from "@/lib/api-helpers";
-import { estimateCityDistance } from "@/lib/distances";
-import { getOrderRouteCities } from "@/lib/order-options";
-import { generateOrderNumber } from "@/lib/services";
+import { assertCanStartNewOps } from "@/lib/company-access";
+import { createPlatformOrders } from "@/lib/create-platform-order";
+import { assertCanCreateShipperOrders, shipperCreatedByFilter } from "@/lib/shipper-access";
 import {
   buildOrderWhereFromParams,
-  mapDetailedContainerToLegacy,
   PLATFORM_ORDER_STATUSES,
   MARKETPLACE_ORDER_STATUSES,
   SHIPPER_STATUS_GROUPS,
   orderHasAssignedCarrier,
+  sanitizeOrderForCarrier,
 } from "@/lib/order-options";
+import { parseDispatchPriority } from "@/lib/order-intake";
 
 const orderInclude = {
   shipperCompany: { select: { companyName: true } },
@@ -27,6 +28,7 @@ const orderInclude = {
       assignedVehicleId: true,
       createdAt: true,
       assignedDriver: { select: { fullName: true } },
+      etaAt: true,
       assignedVehicle: {
         select: {
           truckNumber: true,
@@ -47,108 +49,65 @@ const orderInclude = {
     },
     orderBy: { createdAt: "desc" as const },
   },
+  assignments: {
+    select: {
+      id: true,
+      status: true,
+      carrierCompanyId: true,
+      confirmationMethod: true,
+      proposedAt: true,
+      confirmedAt: true,
+      confirmationBasis: true,
+      proposedByUserId: true,
+      confirmedByUserId: true,
+      confirmedBy: { select: { fullName: true } },
+      proposedBy: { select: { fullName: true } },
+    },
+  },
 };
 
-function buildOrderData(
-  body: Record<string, unknown>,
-  session: { id: string; companyId: string },
-  shipperCompanyId: string,
-  orderNumber: string
-) {
-  const containerTypeDetailed = (body.containerTypeDetailed as string) || null;
-  const containerType =
-    (body.containerType as string) ||
-    (containerTypeDetailed ? mapDetailedContainerToLegacy(containerTypeDetailed) : "ft40");
-  const pickupCity = body.pickupCity as string;
-  const dropoffCity = body.dropoffCity as string;
-  const adrClassesRaw = body.adrClasses as number[] | undefined;
-
-  return {
-    orderNumber,
-    shipperCompanyId,
-    createdByUserId: session.id,
-    cargoName: body.cargoName as string,
-    cargoType: body.cargoType as string,
-    containerType: containerType as ContainerType,
-    containerTypeDetailed,
-    containerCount: 1,
-    pickupType: ((body.pickupType as string) || "terminal") as PickupType,
-    pickupPointName: body.pickupPointName as string,
-    pickupAddress: body.pickupAddress as string,
-    pickupCity,
-    dropoffPointName: body.dropoffPointName as string,
-    dropoffAddress: body.dropoffAddress as string,
-    dropoffCity,
-    dropoffContact: (body.dropoffContact as string) || null,
-    dropoffContactName: (body.dropoffContactName as string) || null,
-    acceptedVatModes: Array.isArray(body.acceptedVatModes)
-      ? (body.acceptedVatModes as string[])
-      : body.vatMode
-        ? [body.vatMode as string]
-        : [],
-    dropoffCoordinates: (body.dropoffCoordinates as string) || null,
-    pickupContact: (body.pickupContact as string) || null,
-    returnContainerRequired: (body.returnContainerRequired as boolean) ?? false,
-    readyDate: new Date(body.readyDate as string),
-    deliveryDate: body.deliveryDate ? new Date(body.deliveryDate as string) : null,
-    deliveryTime: (body.deliveryTime as string) || null,
-    pickupTimeWindowFrom: body.readyDate ? new Date(body.readyDate as string) : null,
-    pickupTimeWindowTo: body.pickupTimeWindowTo ? new Date(body.pickupTimeWindowTo as string) : null,
-    ratePrice: body.ratePrice as number,
-    currency: (body.currency as string) || "RUB",
-    paymentTerms: body.paymentTerms as string,
-    specialRequirements: body.specialRequirements as string,
-    status: ((body.status as string) || "published") as OrderStatus,
-    orderDirection: body.orderDirection as OrderDirection,
-    portCode: body.portCode as string,
-    cargoWeight: body.cargoWeight as number,
-    cargoWeightMin: body.cargoWeightMin != null ? Number(body.cargoWeightMin) : null,
-    totalWeightEstimate: body.totalWeightEstimate as number,
-    customsRegime: body.customsRegime as CustomsRegime,
-    customsAddress: body.customsAddress as string,
-    shippingLine: body.shippingLine as string,
-    vatMode: body.vatMode as VatMode,
-    packaging: (body.packaging as string) || null,
-    isDangerousCargo: (body.isDangerousCargo as boolean) ?? false,
-    adrClasses: Array.isArray(adrClassesRaw) ? adrClassesRaw.map(Number) : [],
-    dropoffRadiusKm: body.dropoffRadiusKm ? Number(body.dropoffRadiusKm) : null,
-    containerCarryMode: (body.containerCarryMode as string) || null,
-    distanceKm: (() => {
-      const { from, to } = getOrderRouteCities({
-        pickupCity,
-        dropoffCity,
-        portCode: body.portCode as string,
-        orderDirection: body.orderDirection as string,
-      });
-      return estimateCityDistance(from, to);
-    })(),
-  };
+function filterOpenMarketplace<
+  T extends {
+    trips?: Array<{ carrierCompanyId?: string | null }>;
+    assignments?: Array<{ status?: string }>;
+    financialAdmission?: string | null;
+  },
+>(orders: T[]) {
+  return orders.filter(
+    (o) => o.financialAdmission === "admitted" && !orderHasAssignedCarrier(o.trips, o.assignments)
+  );
 }
 
-function filterOpenMarketplace<T extends { trips?: Array<{ carrierCompanyId?: string | null }> }>(orders: T[]) {
-  return orders.filter((o) => !orderHasAssignedCarrier(o.trips));
-}
-
-function filterShipperGroup<T extends { status: string; trips?: Array<{ carrierCompanyId?: string | null }> }>(
-  orders: T[],
-  group: string
-) {
+function filterShipperGroup<
+  T extends {
+    status: string;
+    trips?: Array<{ carrierCompanyId?: string | null }>;
+    assignments?: Array<{ status?: string }>;
+  },
+>(orders: T[], group: string) {
   if (group === "active") {
     return orders.filter(
       (o) =>
         SHIPPER_STATUS_GROUPS.active.statuses.includes(o.status as typeof SHIPPER_STATUS_GROUPS.active.statuses[number]) &&
-        !orderHasAssignedCarrier(o.trips)
+        !orderHasAssignedCarrier(o.trips, o.assignments)
     );
   }
   if (group === "in_progress") {
     return orders.filter(
       (o) =>
-        orderHasAssignedCarrier(o.trips) ||
-        SHIPPER_STATUS_GROUPS.in_progress.statuses.includes(o.status as typeof SHIPPER_STATUS_GROUPS.in_progress.statuses[number])
+        !SHIPPER_STATUS_GROUPS.completed.statuses.includes(
+          o.status as typeof SHIPPER_STATUS_GROUPS.completed.statuses[number]
+        ) &&
+        (orderHasAssignedCarrier(o.trips, o.assignments) ||
+          SHIPPER_STATUS_GROUPS.in_progress.statuses.includes(o.status as typeof SHIPPER_STATUS_GROUPS.in_progress.statuses[number]))
     );
   }
   if (group === "waiting") {
-    return orders.filter((o) => SHIPPER_STATUS_GROUPS.waiting.statuses.includes(o.status as "draft"));
+    return orders.filter((o) =>
+      SHIPPER_STATUS_GROUPS.waiting.statuses.includes(
+        o.status as (typeof SHIPPER_STATUS_GROUPS.waiting.statuses)[number]
+      )
+    );
   }
   if (group === "completed") {
     return orders.filter((o) =>
@@ -167,7 +126,7 @@ export async function GET(request: NextRequest) {
       const base: Record<string, unknown> =
         session.role === "shipping_line"
           ? {}
-          : { shipperCompanyId: session.companyId };
+          : { shipperCompanyId: session.companyId, ...shipperCreatedByFilter(session) };
 
       if (session.role === "shipping_line") {
         const company = await prisma.company.findUnique({
@@ -180,20 +139,25 @@ export async function GET(request: NextRequest) {
       }
 
       const all = await prisma.order.findMany({
-        where: base,
-        select: { status: true, trips: { select: { carrierCompanyId: true } } },
+        where: { ...base, markedForDeletion: false },
+        select: { status: true, trips: { select: { carrierCompanyId: true } }, assignments: { select: { status: true } } },
       });
       const active = all.filter(
         (o) =>
           SHIPPER_STATUS_GROUPS.active.statuses.includes(o.status as typeof SHIPPER_STATUS_GROUPS.active.statuses[number]) &&
-          !orderHasAssignedCarrier(o.trips)
+          !orderHasAssignedCarrier(o.trips, o.assignments)
       ).length;
       const inProgress = all.filter(
         (o) =>
-          orderHasAssignedCarrier(o.trips) ||
-          SHIPPER_STATUS_GROUPS.in_progress.statuses.includes(o.status as typeof SHIPPER_STATUS_GROUPS.in_progress.statuses[number])
+          !SHIPPER_STATUS_GROUPS.completed.statuses.includes(
+            o.status as typeof SHIPPER_STATUS_GROUPS.completed.statuses[number]
+          ) &&
+          (orderHasAssignedCarrier(o.trips, o.assignments) ||
+            SHIPPER_STATUS_GROUPS.in_progress.statuses.includes(o.status as typeof SHIPPER_STATUS_GROUPS.in_progress.statuses[number]))
       ).length;
-      const waiting = all.filter((o) => o.status === "draft").length;
+      const waiting = all.filter((o) =>
+        SHIPPER_STATUS_GROUPS.waiting.statuses.includes(o.status as typeof SHIPPER_STATUS_GROUPS.waiting.statuses[number])
+      ).length;
       const completed = all.filter((o) =>
         SHIPPER_STATUS_GROUPS.completed.statuses.includes(o.status as typeof SHIPPER_STATUS_GROUPS.completed.statuses[number])
       ).length;
@@ -202,15 +166,28 @@ export async function GET(request: NextRequest) {
 
     const baseWhere: Record<string, unknown> = {
       orderSource: "platform",
+      markedForDeletion: searchParams.get("deleted") === "1",
     };
     const scope = searchParams.get("scope");
     const group = searchParams.get("group");
 
-    if ((scope === "platform" && (session.role === "shipper" || session.role === "shipping_line")) ||
+    if (scope === "platform" && session.role === "shipper") {
+      throw new Error("FORBIDDEN");
+    }
+
+    if (scope === "proposed" && session.role === "carrier_owner") {
+      baseWhere.financialAdmission = "admitted";
+      baseWhere.assignments = {
+        some: { status: "proposed", carrierCompanyId: session.companyId },
+      };
+    } else if ((scope === "platform" && session.role === "shipping_line") ||
         (scope === "marketplace" && session.role === "carrier_owner")) {
       baseWhere.status = { in: (scope === "platform" ? PLATFORM_ORDER_STATUSES : MARKETPLACE_ORDER_STATUSES) as OrderStatus[] };
+      baseWhere.financialAdmission = "admitted";
+      baseWhere.assignments = { none: { status: "confirmed" } };
     } else if (session.role === "shipper") {
       baseWhere.shipperCompanyId = session.companyId;
+      Object.assign(baseWhere, shipperCreatedByFilter(session));
     } else if (session.role === "shipping_line") {
       const company = await prisma.company.findUnique({
         where: { id: session.companyId },
@@ -218,6 +195,26 @@ export async function GET(request: NextRequest) {
       });
       if (company?.shippingLineName) {
         baseWhere.shippingLine = company.shippingLineName;
+      }
+    } else if (session.role === "dispatcher" || session.role === "admin") {
+      const intake = searchParams.get("intakeChannel");
+      const priority = parseDispatchPriority(searchParams.get("dispatchPriority"));
+      const queue = searchParams.get("queue");
+      if (intake === "cabinet" || intake === "api" || intake === "rusinvest_manual") {
+        baseWhere.intakeChannel = intake;
+      }
+      if (priority) baseWhere.dispatchPriority = priority;
+      if (queue === "assign") {
+        baseWhere.financialAdmission = "admitted";
+        baseWhere.status = { in: ["verified", "published"] as OrderStatus[] };
+        baseWhere.assignments = { none: { status: "confirmed" } };
+      } else if (searchParams.get("status") === "awaiting_financial_decision" || searchParams.get("includePendingFinance") === "1") {
+        /* явный просмотр очереди финрешения */
+      } else {
+        baseWhere.financialAdmission = "admitted";
+        if (!searchParams.get("status")) {
+          baseWhere.status = { not: "awaiting_financial_decision" };
+        }
       }
     }
 
@@ -233,9 +230,32 @@ export async function GET(request: NextRequest) {
     if (scope === "platform" || scope === "marketplace") {
       orders = filterOpenMarketplace(orders);
     }
+    if (scope === "proposed") {
+      orders = orders.filter(
+        (o) =>
+          o.financialAdmission === "admitted" &&
+          o.assignments.some((a) => a.status === "proposed" && a.carrierCompanyId === session.companyId) &&
+          !o.assignments.some((a) => a.status === "confirmed")
+      );
+    }
 
     if ((session.role === "shipper" || session.role === "shipping_line") && group) {
       orders = filterShipperGroup(orders, group);
+    }
+
+    // P0: перевозчик до принятия перевозки не должен видеть точные адреса,
+    // контакты заказчика и реквизиты компании — только город и коммерческие условия.
+    if (session.role === "carrier_owner") {
+      orders = orders.map((order) => {
+        const accepted =
+          order.trips.some((t) => t.carrierCompanyId === session.companyId) ||
+          order.assignments.some((a) => a.carrierCompanyId === session.companyId && a.status === "confirmed");
+        const visible = sanitizeOrderForCarrier(order, { accepted });
+        return {
+          ...visible,
+          assignments: order.assignments.filter((a) => a.carrierCompanyId === session.companyId),
+        };
+      });
     }
 
     return apiSuccess(orders);
@@ -247,26 +267,31 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const session = await requireSession(["shipper", "shipping_line", "dispatcher", "admin"] as UserRole[]);
+    assertCanStartNewOps(session);
+    assertCanCreateShipperOrders(session);
     const body = await request.json();
+    if (session.role === "shipper") {
+      body.status = "new";
+    }
+    if (request.headers.get("idempotency-key") && !body.idempotencyKey) {
+      body.idempotencyKey = request.headers.get("idempotency-key");
+    }
 
-    let shipperCompanyId =
+    const shipperCompanyId =
       session.role === "shipper" || session.role === "shipping_line"
         ? session.companyId
         : body.shipperCompanyId;
 
     if (!shipperCompanyId) throw new Error("Не указан заказчик");
 
-    const createCount = Math.max(1, Math.min(Number(body.createCount || body.containerCount || 1), 20));
-    const created = [];
-
-    for (let i = 0; i < createCount; i++) {
-      const orderNumber = await generateOrderNumber();
-      const order = await prisma.order.create({
-        data: buildOrderData(body, session, shipperCompanyId, orderNumber),
-        include: { shipperCompany: true },
-      });
-      created.push(order);
-    }
+    const intakeChannel =
+      session.role === "dispatcher" || session.role === "admin" ? "rusinvest_manual" : "cabinet";
+    const created = await createPlatformOrders({
+      session,
+      body,
+      intakeChannel,
+      shipperCompanyId: String(shipperCompanyId),
+    });
 
     return apiSuccess(
       {

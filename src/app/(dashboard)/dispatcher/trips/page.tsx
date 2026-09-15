@@ -16,6 +16,7 @@ export default async function DispatcherTripsPage({
   const where: Record<string, unknown> = {};
   if (filter === "unassigned") where.carrierCompanyId = null;
   if (filter === "issues") where.issueFlag = true;
+  if (filter === "route_change") where.routeChangeProposals = { some: { status: "proposed" } };
   if (filter === "active") {
     where.status = { in: ["accepted", "en_route", "at_pickup", "loaded", "at_dropoff", "unloaded", "returned"] };
   }
@@ -47,8 +48,9 @@ export default async function DispatcherTripsPage({
         {[
           { href: "/dispatcher/trips", label: "Все" },
           { href: "/dispatcher/trips?filter=active", label: "Активные" },
-          { href: "/dispatcher/trips?filter=unassigned", label: "Без перевозчика" },
-          { href: "/dispatcher/trips?filter=issues", label: "Проблемные" },
+          { href: "/dispatcher/orders?queue=assign", label: "Без перевозчика" },
+          { href: "/dispatcher/trips?filter=route_change", label: "Смена маршрута" },
+          { href: "/dispatcher/problems", label: "Проблемные" },
         ].map((f) => (
           <Link key={f.href} href={f.href} className="rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-surface-hover hover:text-foreground">
             {f.label}

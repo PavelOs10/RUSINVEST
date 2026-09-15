@@ -17,8 +17,10 @@
   --color-nav-text: var(--nav-text);
   --color-nav-muted: var(--nav-muted);
   --color-nav-active: var(--nav-active);
+  --color-nav-active-bg: var(--nav-active-bg);
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
+  --color-success: var(--success);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
@@ -33,4 +35,89 @@ body {
 
 table[data-table-id] tbody tr:nth-child(even):not(.no-zebra) {
   background-color: color-mix(in srgb, var(--surface-hover) 55%, transparent);
+}
+
+/* Правка 3.2: убираем встроенную иконку календаря (оставляем только нашу) */
+.hide-native-date-icon::-webkit-calendar-picker-indicator {
+  opacity: 0;
+  cursor: pointer;
+}
+
+input[type="date"],
+input[type="time"] {
+  accent-color: var(--brand);
+  color-scheme: light;
+}
+
+@keyframes help-topic-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes help-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.help-topic-enter {
+  animation: help-topic-in 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.help-modal-enter {
+  animation: help-modal-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .help-topic-enter,
+  .help-modal-enter {
+    animation: none;
+  }
+}
+
+/* Калькулятор финансирования бизнеса — ползунок суммы */
+.bf-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--brand) 0%,
+    var(--brand) var(--pct),
+    var(--border) var(--pct),
+    var(--border) 100%
+  );
+  outline: none;
+}
+.bf-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--brand);
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px var(--brand);
+  cursor: pointer;
+}
+.bf-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--brand);
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px var(--brand);
+  cursor: pointer;
 }

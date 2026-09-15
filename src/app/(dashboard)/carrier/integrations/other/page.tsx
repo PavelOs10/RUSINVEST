@@ -1,5 +1,5 @@
-import { CarrierSectionPage } from "@/components/features/carrier-section-page";
+import { redirect } from "next/navigation";
 
-export default function OtherIntegrationsPage() {
-  return <CarrierSectionPage title="Другое" description="Прочие интеграции и внешние сервисы" />;
+export default function Page() {
+  redirect("/carrier/settings/api");
 }

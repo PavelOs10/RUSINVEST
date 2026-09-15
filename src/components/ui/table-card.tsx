@@ -1,15 +1,14 @@
 "use client";
 
 import { cn } from "@/lib/utils";
-import { TableFontSizeControl } from "@/components/ui/table-font-size-control";
 
 export function TableCard({
-  tableId,
+  tableId: _tableId,
   title,
   action,
   children,
   noPadding,
-  defaultFontSize = 12,
+  defaultFontSize: _defaultFontSize = 12,
   className,
 }: {
   tableId: string;
@@ -17,6 +16,7 @@ export function TableCard({
   action?: React.ReactNode;
   children: React.ReactNode;
   noPadding?: boolean;
+  /** @deprecated Локальный «Шрифт −/+» убран (ТЗ v10 §0.2.7); параметр сохранён для совместимости. */
   defaultFontSize?: number;
   className?: string;
 }) {
@@ -26,7 +26,6 @@ export function TableCard({
         <div className="flex items-center justify-between gap-3 border-b border-border px-6 py-4">
           <div className="flex items-center gap-3 min-w-0 flex-wrap">
             {title && <h3 className="font-semibold text-foreground">{title}</h3>}
-            <TableFontSizeControl tableId={tableId} defaultSize={defaultFontSize} />
           </div>
           {action}
         </div>

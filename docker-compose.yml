@@ -28,6 +28,12 @@ services:
       NEXT_PUBLIC_APP_NAME: "РУСИНВЕСТ"
       NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TRASH_RETENTION_DAYS: ${TRASH_RETENTION_DAYS:-30}
+      TRASH_AUTO_PURGE: ${TRASH_AUTO_PURGE:-1}
+      YANDEX_JS_API_KEY: ${YANDEX_JS_API_KEY:-}
+      YANDEX_GEOCODER_KEY: ${YANDEX_GEOCODER_KEY:-}
+      YANDEX_ROUTER_KEY: ${YANDEX_ROUTER_KEY:-}
+      YANDEX_LOCATOR_KEY: ${YANDEX_LOCATOR_KEY:-}
     volumes:
       - uploads_data:/app/uploads
     depends_on:

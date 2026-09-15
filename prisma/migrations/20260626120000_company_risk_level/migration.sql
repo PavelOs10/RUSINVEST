@@ -1,0 +1,2 @@
+ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "risk_level" TEXT;
+ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "risk_hint" TEXT;

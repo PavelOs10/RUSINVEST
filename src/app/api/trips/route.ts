@@ -3,7 +3,8 @@ import { UserRole } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { apiSuccess, handleApiError } from "@/lib/api-helpers";
-import { estimateCityDistance } from "@/lib/distances";
+import { stripTripDriverContacts, stripShipperTripPayload } from "@/lib/privacy";
+import { confirmOrderAssignment } from "@/lib/order-assignment";
 
 export async function GET(request: NextRequest) {
   try {
@@ -14,19 +15,25 @@ export async function GET(request: NextRequest) {
 
     const where: Record<string, unknown> = {};
 
+    const deleted = searchParams.get("deleted") === "1";
+    const orderFilter = { markedForDeletion: deleted };
+
     if (session.role === "carrier_owner") {
-      where.OR = [
-        { carrierCompanyId: session.companyId },
-        { carrierCompanyId: null, order: { status: "published" } },
-      ];
+      where.carrierCompanyId = session.companyId;
+      where.order = orderFilter;
     }
 
     if (session.role === "driver_light") {
       where.assignedDriver = { phone: { in: await getDriverPhones(session.id) } };
+      where.order = orderFilter;
     }
 
     if (session.role === "shipper") {
-      where.order = { shipperCompanyId: session.companyId };
+      where.order = { shipperCompanyId: session.companyId, ...orderFilter };
+    }
+
+    if (session.role !== "carrier_owner" && session.role !== "shipper" && session.role !== "driver_light") {
+      where.order = orderFilter;
     }
 
     if (status) where.status = status;
@@ -50,7 +57,12 @@ export async function GET(request: NextRequest) {
       orderBy: { createdAt: "desc" },
     });
 
-    return apiSuccess(trips);
+    const payload =
+      session.role === "shipper"
+        ? trips.map((t) => stripShipperTripPayload({ ...t, assignedDriver: t.assignedDriver ? { ...t.assignedDriver, phone: undefined } : null }))
+        : trips;
+
+    return apiSuccess(payload);
   } catch (error) {
     return handleApiError(error);
   }
@@ -68,25 +80,34 @@ export async function POST(request: NextRequest) {
 
     const order = await prisma.order.findUnique({ where: { id: body.orderId } });
     if (!order) throw new Error("Заявка не найдена");
+    if (order.orderSource === "carrier_own") {
+      throw new Error("Собственные заявки перевозчика не создаются через диспетчерское назначение площадки");
+    }
+    if (!body.carrierCompanyId) {
+      throw new Error("Нельзя создать рейс без подтверждённого перевозчика. Сначала подтвердите назначение.");
+    }
+    const basis = String(body.confirmationBasis || body.comment || "").trim();
+    if (basis.length < 8) {
+      throw new Error("Укажите основание подтверждения: кто подтвердил, когда и каким образом");
+    }
 
-    const loadedMiles = estimateCityDistance(order.pickupCity, order.dropoffCity);
+    const result = await confirmOrderAssignment({
+      orderId: body.orderId,
+      carrierCompanyId: String(body.carrierCompanyId),
+      session,
+      method:
+        body.confirmationMethod === "rusinvest_phone" || body.method === "rusinvest_phone"
+          ? "rusinvest_phone"
+          : "rusinvest_platform",
+      confirmationBasis: basis,
+      driverId: body.assignedDriverId || null,
+      vehicleId: body.assignedVehicleId || null,
+      overrideBan: Boolean(body.overrideBan),
+      overrideReason: body.overrideReason ? String(body.overrideReason) : undefined,
+    });
 
-    const trip = await prisma.trip.create({
-      data: {
-        orderId: body.orderId,
-        carrierCompanyId: body.carrierCompanyId || null,
-        assignedVehicleId: body.assignedVehicleId || null,
-        assignedDriverId: body.assignedDriverId || null,
-        dispatcherId: session.id,
-        tripType: body.tripType || "main_container_trip",
-        startCity: order.pickupCity,
-        endCity: order.dropoffCity,
-        plannedDepartureAt: body.plannedDepartureAt ? new Date(body.plannedDepartureAt) : null,
-        plannedArrivalAt: body.plannedArrivalAt ? new Date(body.plannedArrivalAt) : null,
-        loadedMiles,
-        revenue: order.ratePrice,
-        status: body.carrierCompanyId ? "assigned" : "assigned",
-      },
+    const trip = await prisma.trip.findUnique({
+      where: { id: result.tripId },
       include: {
         order: true,
         carrierCompany: true,
@@ -94,23 +115,6 @@ export async function POST(request: NextRequest) {
         assignedVehicle: true,
       },
     });
-
-    await prisma.order.update({
-      where: { id: body.orderId },
-      data: { status: "assigned" },
-    });
-
-    if (body.carrierCompanyId) {
-      await prisma.tripEvent.create({
-        data: {
-          tripId: trip.id,
-          eventType: "accepted",
-          createdByUserId: session.id,
-          source: "dispatcher",
-          comment: "Рейс назначен перевозчику",
-        },
-      });
-    }
 
     return apiSuccess(trip, 201);
   } catch (error) {

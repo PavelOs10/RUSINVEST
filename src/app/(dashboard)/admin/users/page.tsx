@@ -10,7 +10,7 @@ export default async function AdminUsersPage() {
     <UserManagement
       actorRole="admin"
       title="Пользователи"
-      subtitle="Создание и управление всеми учётными записями платформы"
+      subtitle="Создание и управление учётными записями. Сессии, 2FA и блокировка — безопасностные права администратора."
     />
   );
 }

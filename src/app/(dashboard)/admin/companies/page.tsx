@@ -3,6 +3,7 @@ import { requireSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { TableCard } from "@/components/ui/table-card";
 import { AdminCompaniesTable } from "@/components/features/admin-companies-table";
+import { AdminCompanyForm } from "@/components/features/admin-company-form";
 import { serializeForClient } from "@/lib/serialize";
 
 export default async function AdminCompaniesPage() {
@@ -16,7 +17,10 @@ export default async function AdminCompaniesPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Компании</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">Компании</h1>
+        <AdminCompanyForm />
+      </div>
       <TableCard tableId="admin-companies" title="Список компаний" defaultFontSize={12}>
         <AdminCompaniesTable companies={serializeForClient(companies)} />
       </TableCard>

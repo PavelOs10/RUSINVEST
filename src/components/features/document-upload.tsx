@@ -3,61 +3,70 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, Select } from "@/components/ui";
-import { DOCUMENT_TYPE_LABELS, VERIFICATION_STATUS_LABELS } from "@/lib/constants";
+import { FileDropzone, type DropFile } from "@/components/ui/file-dropzone";
+import { DOCUMENT_TYPE_LABELS, ORDER_DOCUMENT_TYPE_OPTIONS, VERIFICATION_STATUS_LABELS } from "@/lib/constants";
 import { Badge } from "@/components/ui";
-import { formatDate } from "@/lib/utils";
+import { formatDateTime } from "@/lib/utils";
 import { Eye, X } from "lucide-react";
+import { DocumentViewer } from "@/components/features/document-viewer";
 
 export function DocumentUpload({
   entityType,
   entityId,
   tripId,
+  typeOptions,
+  defaultType,
+  onUploaded,
 }: {
   entityType: string;
   entityId: string;
   tripId?: string;
+  typeOptions?: ReadonlyArray<{ value: string; label: string }>;
+  defaultType?: string;
+  onUploaded?: () => void;
 }) {
   const router = useRouter();
-  const [file, setFile] = useState<File | null>(null);
-  const [documentType, setDocumentType] = useState("transport_note");
+  const options = typeOptions?.length ? typeOptions : ORDER_DOCUMENT_TYPE_OPTIONS;
+  const [files, setFiles] = useState<DropFile[]>([]);
+  const [documentType, setDocumentType] = useState(defaultType || options[0]?.value || "transport_note");
   const [loading, setLoading] = useState(false);
 
   async function handleUpload(e: React.FormEvent) {
     e.preventDefault();
-    if (!file) return;
+    const incoming = files.map((f) => f.file).filter((f): f is File => Boolean(f));
+    if (!incoming.length) return;
     setLoading(true);
-
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("entityType", entityType);
-    formData.append("entityId", entityId);
-    formData.append("documentType", documentType);
-    if (tripId) formData.append("tripId", tripId);
-
-    await fetch("/api/documents", { method: "POST", body: formData });
-    setFile(null);
+    for (const file of incoming) {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("entityType", entityType);
+      formData.append("entityId", entityId);
+      formData.append("documentType", documentType);
+      if (tripId) formData.append("tripId", tripId);
+      await fetch("/api/documents", { method: "POST", body: formData });
+    }
+    setFiles([]);
+    onUploaded?.();
     router.refresh();
     setLoading(false);
   }
 
   return (
-    <form onSubmit={handleUpload} className="flex flex-wrap items-end gap-3">
+    <form onSubmit={handleUpload} className="flex flex-col gap-3">
       <Select
         label="Тип документа"
-        options={Object.entries(DOCUMENT_TYPE_LABELS).map(([value, label]) => ({ value, label }))}
+        className="sm:w-56"
+        options={options.map((o) => ({ value: o.value, label: o.label }))}
         value={documentType}
         onChange={(e) => setDocumentType(e.target.value)}
       />
-      <div className="space-y-1.5">
-        <label className="text-sm text-muted-foreground">Файл</label>
-        <input
-          type="file"
-          onChange={(e) => setFile(e.target.files?.[0] || null)}
-          className="text-sm text-muted-foreground file:mr-3 file:rounded-lg file:border-0 file:bg-brand/15 file:px-3 file:py-2 file:text-brand"
-          accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
-        />
-      </div>
-      <Button type="submit" disabled={loading || !file} size="sm">
+      <FileDropzone
+        files={files}
+        onChange={setFiles}
+        accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,image/*"
+        label="Перетащите файлы сюда или нажмите, чтобы выбрать"
+      />
+      <Button type="submit" disabled={loading || files.length === 0} className="self-start">
         {loading ? "Загрузка..." : "Загрузить"}
       </Button>
     </form>
@@ -69,25 +78,61 @@ export function DocumentReviewButtons({ id, status }: { id: string; status: stri
   const [loading, setLoading] = useState(false);
 
   async function review(newStatus: string) {
+    let reviewComment = "";
+    if (newStatus === "rejected" || newStatus === "replacement_required") {
+      reviewComment = prompt("Укажите причину") || "";
+      if (newStatus === "rejected" && !reviewComment.trim()) {
+        alert("При отклонении укажите причину");
+        return;
+      }
+    }
+    const verificationStatus = newStatus === "pending" ? "under_review" : newStatus;
     setLoading(true);
     await fetch(`/api/documents/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ verificationStatus: newStatus }),
+      body: JSON.stringify({ action: "review", verificationStatus, reviewComment }),
     });
     router.refresh();
     setLoading(false);
   }
 
-  if (status === "approved" || status === "rejected") return null;
+  // Можно «назад отклонить» / вернуть на проверку даже после решения
+  if (status === "approved") {
+    return (
+      <div className="flex gap-2">
+        <Button size="sm" variant="danger" onClick={() => review("rejected")} disabled={loading}>
+          Отклонить
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => review("pending")} disabled={loading}>
+          На проверку
+        </Button>
+      </div>
+    );
+  }
+  if (status === "rejected") {
+    return (
+      <div className="flex gap-2">
+        <Button size="sm" variant="outline" onClick={() => review("approved")} disabled={loading}>
+          Подтвердить
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => review("pending")} disabled={loading}>
+          На проверку
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <div className="flex gap-2">
       <Button size="sm" variant="outline" onClick={() => review("approved")} disabled={loading}>
-        Принять
+        Подтвердить
       </Button>
       <Button size="sm" variant="danger" onClick={() => review("rejected")} disabled={loading}>
         Отклонить
+      </Button>
+      <Button size="sm" variant="ghost" onClick={() => review("replacement_required")} disabled={loading}>
+        Замена
       </Button>
     </div>
   );
@@ -96,6 +141,8 @@ export function DocumentReviewButtons({ id, status }: { id: string; status: stri
 export function DocumentListItem({
   doc,
   canReview,
+  canDelete,
+  hideVerification,
 }: {
   doc: {
     id: string;
@@ -107,12 +154,29 @@ export function DocumentListItem({
     uploadedBy?: { fullName: string };
   };
   canReview?: boolean;
+  canDelete?: boolean;
+  hideVerification?: boolean;
 }) {
+  const router = useRouter();
   const [previewOpen, setPreviewOpen] = useState(false);
-  const isPdf = doc.mimeType?.includes("pdf") || doc.fileName.toLowerCase().endsWith(".pdf");
-  const uploadedLabel = doc.uploadedAt
-    ? `Загружено: ${formatDate(doc.uploadedAt)} ${new Date(doc.uploadedAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}`
-    : null;
+  const [deleting, setDeleting] = useState(false);
+  const uploadedLabel = doc.uploadedAt ? `Загружено: ${formatDateTime(doc.uploadedAt)}` : null;
+
+  async function handleDelete() {
+    if (!confirm(`Удалить документ «${doc.fileName}»?`)) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/documents/${doc.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || "Не удалось удалить документ");
+        return;
+      }
+      router.refresh();
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   return (
     <>
@@ -123,7 +187,9 @@ export function DocumentListItem({
           {uploadedLabel && <p className="text-xs text-muted-foreground mt-0.5">{uploadedLabel}</p>}
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <Badge status={doc.verificationStatus} label={VERIFICATION_STATUS_LABELS[doc.verificationStatus]} />
+          {!hideVerification && (
+            <Badge status={doc.verificationStatus} label={VERIFICATION_STATUS_LABELS[doc.verificationStatus]} />
+          )}
           <button
             type="button"
             className="p-2 rounded-lg text-brand hover:bg-brand/10"
@@ -139,33 +205,34 @@ export function DocumentListItem({
           >
             Скачать
           </a>
+          {canDelete && (
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={handleDelete}
+              className="p-2 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50"
+              title="Удалить"
+            >
+              <X size={16} />
+            </button>
+          )}
           {canReview && <DocumentReviewButtons id={doc.id} status={doc.verificationStatus} />}
         </div>
       </div>
 
-      {previewOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60" onClick={() => setPreviewOpen(false)}>
-          <div
-            className="relative w-full max-w-4xl max-h-[90vh] rounded-2xl border border-border bg-surface shadow-xl overflow-hidden flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-              <p className="font-semibold truncate">{doc.fileName}</p>
-              <button type="button" onClick={() => setPreviewOpen(false)} className="p-1 hover:bg-surface-hover rounded-lg">
-                <X size={20} />
-              </button>
+          {previewOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60" onClick={() => setPreviewOpen(false)}>
+              <div className="h-[88vh] w-full max-w-5xl" onClick={(e) => e.stopPropagation()}>
+                <DocumentViewer
+                  documentId={doc.id}
+                  fileName={doc.fileName}
+                  mimeType={doc.mimeType}
+                  onClose={() => setPreviewOpen(false)}
+                  className="h-full"
+                />
+              </div>
             </div>
-            <div className="flex-1 min-h-[400px] bg-muted/30">
-              {isPdf ? (
-                <iframe src={`/api/documents/${doc.id}?inline=1`} className="w-full h-[70vh]" title={doc.fileName} />
-              ) : (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={`/api/documents/${doc.id}?inline=1`} alt={doc.fileName} className="max-h-[70vh] w-full object-contain" />
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+          )}
     </>
   );
 }

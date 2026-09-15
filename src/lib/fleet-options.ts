@@ -71,7 +71,10 @@ export type FleetVehicle = {
   trailerNumber?: string | null;
   manufactureYear?: number | null;
   makeModel?: string | null;
+  make?: string | null;
+  model?: string | null;
   vin?: string | null;
+  stsSeries?: string | null;
   stsNumber?: string | null;
   garageNumber?: string | null;
   odometerKm?: number | null;
@@ -87,7 +90,17 @@ export type FleetVehicle = {
   secondCounterEnabled?: boolean | null;
   gibddFinesEnabled?: boolean | null;
   fuelSettings?: unknown;
+  axleLayout?: unknown;
+  defaultProblemResponsibleUserId?: string | null;
+  defaultProblemResponsibleName?: string | null;
   driver?: { fullName?: string } | null;
   assignedTrailer?: { id: string; displayName?: string | null; truckNumber: string; trailerNumber?: string | null } | null;
   coupledTruck?: { id: string; displayName?: string | null; truckNumber: string } | null;
+  lastInspection?: {
+    lastInspectionAt: string | null;
+    lastInspectionResult: string | null;
+    lastInspectionId: string | null;
+    missedCount: number;
+    warning: boolean;
+  } | null;
 };

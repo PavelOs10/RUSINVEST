@@ -1,10 +1,7 @@
-import { Suspense } from "react";
-import { FinancePage } from "@/components/features/finance-page";
+import { redirect } from "next/navigation";
+import { requireSession } from "@/lib/auth";
 
-export default function ShipperFinancePage() {
-  return (
-    <Suspense fallback={<p className="text-muted-foreground">Загрузка...</p>}>
-      <FinancePage />
-    </Suspense>
-  );
+export default async function ShipperFinanceRedirect() {
+  await requireSession(["shipper"]);
+  redirect("/shipper/invoices");
 }

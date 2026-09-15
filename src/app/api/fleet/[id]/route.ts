@@ -10,6 +10,8 @@ import {
   type DriverPayload,
   driverDetailInclude,
 } from "@/lib/driver-service";
+import { inferOdometerSource } from "@/lib/vehicle-odometer";
+import { tanksRequiredError } from "@/lib/fuel-options";
 
 const vehicleInclude = {
   driver: { select: { fullName: true } },
@@ -110,6 +112,16 @@ export async function PATCH(
       });
     }
 
+    const nextFuelSettings = body.fuelSettings !== undefined ? body.fuelSettings : vehicle.fuelSettings;
+    const tankError = tanksRequiredError(vehicle.vehicleKind, nextFuelSettings);
+    if (tankError) return apiError(tankError, 400);
+
+    const odometerChanged = body.odometerKm !== undefined && body.odometerKm !== vehicle.odometerKm;
+    const gpsEnabled = body.gpsEnabled !== undefined ? Boolean(body.gpsEnabled) : vehicle.gpsEnabled;
+    const odometerSource = odometerChanged
+      ? inferOdometerSource(gpsEnabled, (body.odometerSource as string | null) || vehicle.odometerSource)
+      : vehicle.odometerSource;
+
     const updated = await prisma.vehicle.update({
       where: { id },
       data: {
@@ -118,10 +130,16 @@ export async function PATCH(
         truckNumber: body.truckNumber ?? vehicle.truckNumber,
         trailerNumber: body.trailerNumber ?? vehicle.trailerNumber,
         makeModel: body.makeModel ?? vehicle.makeModel,
+        make: body.make ?? vehicle.make,
+        model: body.model ?? vehicle.model,
         vin: body.vin ?? vehicle.vin,
+        stsSeries: body.stsSeries ?? vehicle.stsSeries,
         stsNumber: body.stsNumber ?? vehicle.stsNumber,
         garageNumber: body.garageNumber ?? vehicle.garageNumber,
         odometerKm: body.odometerKm ?? vehicle.odometerKm,
+        odometerSource,
+        odometerUpdatedAt: odometerChanged ? new Date() : vehicle.odometerUpdatedAt,
+        gpsEnabled,
         counterType: body.counterType ?? vehicle.counterType,
         secondCounterEnabled: body.secondCounterEnabled ?? vehicle.secondCounterEnabled,
         gibddFinesEnabled: body.gibddFinesEnabled ?? vehicle.gibddFinesEnabled,
@@ -133,7 +151,16 @@ export async function PATCH(
         currentCity: body.currentCity ?? vehicle.currentCity,
         availabilityStatus: body.availabilityStatus ?? vehicle.availabilityStatus,
         notes: body.notes ?? vehicle.notes,
-        fuelSettings: body.fuelSettings !== undefined ? body.fuelSettings : vehicle.fuelSettings,
+        fuelSettings: nextFuelSettings,
+        axleLayout: body.axleLayout !== undefined ? body.axleLayout : vehicle.axleLayout,
+        defaultProblemResponsibleUserId:
+          body.defaultProblemResponsibleUserId !== undefined
+            ? body.defaultProblemResponsibleUserId || null
+            : vehicle.defaultProblemResponsibleUserId,
+        defaultProblemResponsibleName:
+          body.defaultProblemResponsibleName !== undefined
+            ? body.defaultProblemResponsibleName || null
+            : vehicle.defaultProblemResponsibleName,
       },
       include: vehicleInclude,
     });

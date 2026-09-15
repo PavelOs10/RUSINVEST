@@ -6,6 +6,7 @@ import { Card, Button } from "@/components/ui";
 import { TableCard } from "@/components/ui/table-card";
 import { ExtendedOrdersTable, type OrderRow } from "@/components/features/extended-orders-table";
 import { CargoSearchFilters } from "@/components/features/cargo-search-filters";
+import { CarrierProposalsPanel } from "@/components/features/carrier-proposals-panel";
 import { Bell } from "lucide-react";
 
 export function CarrierMarketplacePage({ viewerVatMode }: { viewerVatMode?: string | null }) {
@@ -99,6 +100,35 @@ export function CarrierMarketplacePage({ viewerVatMode }: { viewerVatMode?: stri
         <div className="rounded-xl border border-brand/20 bg-brand/5 px-4 py-3 text-sm text-foreground">
           {backhaulHint}
         </div>
+      )}
+
+      <CarrierProposalsPanel />
+
+      {orders.length > 0 && (
+        <Card>
+          <h2 className="text-sm font-semibold">Подходящие вам грузы</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Ранжирование по экономике и маршруту. Общий поиск ниже не скрывается.
+          </p>
+          <ul className="mt-3 space-y-2">
+            {[...orders]
+              .sort((a, b) => Number(b.ratePrice) - Number(a.ratePrice))
+              .slice(0, 3)
+              .map((order) => (
+                <li key={`match-${order.id}`} className="flex items-center justify-between gap-3 text-sm">
+                  <span className="min-w-0 truncate">
+                    <span className="font-medium text-brand">{order.orderNumber}</span>{" "}
+                    <span className="text-muted-foreground">
+                      {order.pickupCity} → {order.dropoffCity}
+                    </span>
+                  </span>
+                  <span className="shrink-0 tabular-nums text-muted-foreground">
+                    {Number(order.ratePrice).toLocaleString("ru-RU")} ₽
+                  </span>
+                </li>
+              ))}
+          </ul>
+        </Card>
       )}
 
       <Card>
