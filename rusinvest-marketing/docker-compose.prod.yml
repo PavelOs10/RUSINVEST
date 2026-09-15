@@ -1,0 +1,35 @@
+name: rusinvest-marketing
+
+services:
+  site:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_SITE_URL: https://rsnvs.ru
+        NEXT_PUBLIC_APP_LOGIN_URL: https://rusinvestcargo.ru/login
+        NEXT_PUBLIC_APP_CABINET_URL: https://rusinvestcargo.ru
+        NEXT_PUBLIC_APP_REGISTER_URL: https://rusinvestcargo.ru/register
+        NEXT_PUBLIC_YANDEX_METRIKA_ID: ${NEXT_PUBLIC_YANDEX_METRIKA_ID:-}
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:3001:3000"
+    environment:
+      NODE_ENV: production
+      BACKEND_API_URL: http://app:3000
+      NEXT_PUBLIC_YANDEX_METRIKA_ID: ${NEXT_PUBLIC_YANDEX_METRIKA_ID:-}
+    networks:
+      - platform
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/ >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    mem_limit: 768m
+    cpus: 1.5
+
+networks:
+  platform:
+    external: true
+    name: rusinvest-online_default
